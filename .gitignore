@@ -1,0 +1,14 @@
+node_modules/
+out/
+dist/
+release/
+test-results/
+playwright-report/
+tests/screens/
+.DS_Store
+*.log
+.env
+.env.*
+# model files and anything a user downloads never go in the repo
+*.gguf
+models/**/*.gguf

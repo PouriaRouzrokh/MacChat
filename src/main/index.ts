@@ -1,0 +1,261 @@
+import { app, BrowserWindow, ipcMain, Menu, net, protocol, shell } from 'electron'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import type { HFImportRequest, ProgressEvent, SendRequest, Settings } from '../shared/types'
+import { clearSharedProfile } from './agent/browser'
+import * as chat from './chat'
+import { guessChatFormat, importFromHF, listHFFiles, pullFromLibrary } from './hf'
+import { listModels, memoryStatus, unloadModel, unloadOwned } from './models'
+import * as ollama from './ollama'
+import { getSettings, updateSettings } from './settings'
+import * as store from './store'
+
+app.setName('Mac Chat')
+// Tests run against a throwaway data folder so they never touch real chats.
+if (process.env.MACCHAT_USER_DATA) app.setPath('userData', process.env.MACCHAT_USER_DATA)
+const CAPTURE = process.env.MACCHAT_CAPTURE === '1'
+protocol.registerSchemesAsPrivileged([{ scheme: 'mcfile', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
+
+let win: BrowserWindow | null = null
+const jobs = new Map<string, AbortController>()
+
+function send(channel: string, payload: unknown): void {
+  if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
+}
+
+function createWindow(): void {
+  win = new BrowserWindow({
+    width: 1360,
+    height: 880,
+    minWidth: 920,
+    minHeight: 620,
+    show: false,
+    title: 'Mac Chat',
+    ...(CAPTURE ? { width: 1440, height: 900 } : {}),
+    titleBarStyle: 'hiddenInset',
+    trafficLightPosition: { x: 18, y: 19 },
+    vibrancy: 'sidebar',
+    visualEffectState: 'followWindow',
+    backgroundColor: '#00000000',
+    webPreferences: {
+      preload: join(import.meta.dirname, '../preload/index.cjs'),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      spellcheck: true
+    }
+  })
+  if (!CAPTURE) win.once('ready-to-show', () => win?.show())
+  win.on('closed', () => {
+    win = null
+    app.quit()
+  })
+
+  // The chat window never navigates away; links open in your normal browser.
+  win.webContents.on('will-navigate', (e, url) => {
+    if (process.env.ELECTRON_RENDERER_URL && url.startsWith(process.env.ELECTRON_RENDERER_URL)) return
+    e.preventDefault()
+    if (/^https?:\/\//.test(url)) void shell.openExternal(url)
+  })
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+
+  if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
+  else void win.loadFile(join(import.meta.dirname, '../renderer/index.html'), CAPTURE ? { hash: 'capture' } : undefined)
+}
+
+function buildMenu(): void {
+  const cmd = (c: string) => () => send('menu', c)
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      {
+        label: 'Mac Chat',
+        submenu: [
+          { role: 'about' },
+          { type: 'separator' },
+          { label: 'Settings…', accelerator: 'Cmd+,', click: cmd('settings') },
+          { type: 'separator' },
+          { role: 'hide' },
+          { role: 'hideOthers' },
+          { role: 'unhide' },
+          { type: 'separator' },
+          { role: 'quit' }
+        ]
+      },
+      {
+        label: 'File',
+        submenu: [
+          { label: 'New Chat', accelerator: 'Cmd+N', click: cmd('new-chat') },
+          { label: 'New Private Chat', accelerator: 'Cmd+Shift+N', click: cmd('new-private-chat') },
+          { type: 'separator' },
+          { role: 'close' }
+        ]
+      },
+      { role: 'editMenu' },
+      {
+        label: 'View',
+        submenu: [
+          { label: 'Toggle Sidebar', accelerator: 'Cmd+Shift+S', click: cmd('toggle-sidebar') },
+          { label: 'Find Chat', accelerator: 'Cmd+K', click: cmd('find') },
+          { type: 'separator' },
+          { role: 'resetZoom' },
+          { role: 'zoomIn' },
+          { role: 'zoomOut' },
+          { type: 'separator' },
+          { role: 'togglefullscreen' },
+          ...(app.isPackaged ? [] : [{ role: 'reload' as const }, { role: 'toggleDevTools' as const }])
+        ]
+      },
+      { role: 'windowMenu' }
+    ])
+  )
+}
+
+function handle(channel: string, fn: (...args: never[]) => unknown): void {
+  ipcMain.handle(channel, async (_e, ...args) => (fn as (...a: unknown[]) => unknown)(...args))
+}
+
+function registerIpc(): void {
+  const progress = (p: ProgressEvent) => send('progress', p)
+
+  handle('settings:get', () => getSettings())
+  handle('settings:set', (patch: Partial<Settings>) => updateSettings(patch))
+
+  handle('chats:list', () => store.listChats())
+  handle('chats:get', (id: string) => store.getChat(id))
+  handle('chats:create', (opts: { private?: boolean }) => store.createChat({ private: opts?.private, model: getSettings().defaultModel }))
+  handle('chats:rename', async (id: string, title: string) => {
+    const c = await store.getChat(id)
+    if (!c) return
+    c.title = title.trim().slice(0, 120) || c.title
+    await store.saveChat(c)
+    return c
+  })
+  handle('chats:setModel', async (id: string, model: string) => {
+    const c = await store.getChat(id)
+    if (c) {
+      c.model = model
+      await store.saveChat(c)
+    }
+    await updateSettings({ defaultModel: model })
+    return c
+  })
+  handle('chats:delete', (id: string) => chat.deleteChat(id))
+  handle('chats:deleteAll', async () => {
+    for (const c of await store.listChats()) chat.agentControl(c.id, 'close')
+    await store.deleteAllChats()
+  })
+
+  handle('chat:send', (id: string, req: SendRequest) => chat.send(id, req))
+  handle('chat:stop', (id: string) => chat.stop(id))
+  handle('chat:regenerate', (id: string, thinking?: boolean) => chat.regenerate(id, thinking))
+  handle('chat:edit', (id: string, messageId: string, text: string, thinking?: boolean) => chat.editAndResend(id, messageId, text, thinking))
+
+  handle('agent:control', (id: string, cmd: 'pause' | 'resume' | 'stop' | 'show' | 'hide' | 'close', note?: string) =>
+    chat.agentControl(id, cmd, note)
+  )
+  handle('agent:state', (id: string) => chat.agentBrowserState(id))
+  handle('agent:clearProfile', () => clearSharedProfile())
+
+  handle('models:list', () => listModels())
+  handle('models:unload', (name: string) => unloadModel(name))
+  handle('models:delete', (name: string) => ollama.remove(name))
+  handle('models:setFlag', async (name: string, uncensored: boolean) => {
+    const flags = { ...getSettings().modelFlags, [name]: { uncensored } }
+    await updateSettings({ modelFlags: flags })
+  })
+  handle('models:pull', async (name: string) => {
+    const ac = new AbortController()
+    jobs.set(`pull:${name}`, ac)
+    try {
+      await pullFromLibrary(name, progress, ac.signal)
+    } finally {
+      jobs.delete(`pull:${name}`)
+    }
+  })
+  handle('models:hfFiles', (repo: string) => listHFFiles(repo))
+  handle('models:hfGuess', (repo: string) => guessChatFormat(repo))
+  handle('models:importHF', async (req: HFImportRequest) => {
+    const ac = new AbortController()
+    jobs.set(`hf:${req.name}`, ac)
+    try {
+      await importFromHF(req, progress, ac.signal)
+    } finally {
+      jobs.delete(`hf:${req.name}`)
+    }
+  })
+  handle('jobs:cancel', (id: string) => jobs.get(id)?.abort())
+
+  // Native context menus (right-click on a chat). Resolves with the chosen item's id, or null.
+  ipcMain.handle('menu:popup', (e, items: { id: string; label?: string; type?: 'separator' }[]) => {
+    return new Promise<string | null>((resolve) => {
+      const menu = Menu.buildFromTemplate(
+        items.map((i) => (i.type === 'separator' ? { type: 'separator' as const } : { label: i.label, click: () => resolve(i.id) }))
+      )
+      menu.popup({ window: BrowserWindow.fromWebContents(e.sender) ?? undefined, callback: () => setTimeout(() => resolve(null), 50) })
+    })
+  })
+
+  // Test hook (capture mode only): open an agent browser, screenshot it, close it. Loads no model.
+  if (CAPTURE) {
+    handle('debug:agentCapture', async (url: string) => {
+      const { AgentBrowser } = await import('./agent/browser')
+      const b = new AgentBrowser('private', '00000000-0000-0000-0000-000000000000', 'test', false)
+      try {
+        await b.navigate(url)
+        const out: string[] = []
+        for (let i = 0; i < 3; i++) {
+          const c = await b.capture()
+          out.push(`${c.width}x${c.height} ${c.png.length} bytes`)
+        }
+        await b.click(0.765, 0.755)
+        await b.settle()
+        const after = await b.capture()
+        out.push(`after click ${after.png.length} bytes`)
+        return out
+      } finally {
+        await b.close()
+      }
+    })
+  }
+
+  handle('memory:status', () => memoryStatus())
+  handle('app:info', () => ({ dataPath: store.dataRoot(), version: app.getVersion() }))
+  handle('app:openDataFolder', () => shell.openPath(store.dataRoot()))
+  handle('app:openExternal', (url: string) => (/^https?:\/\//.test(url) ? shell.openExternal(url) : undefined))
+}
+
+app.whenReady().then(() => {
+  // mcfile://chat/<chatId>/<file> serves a chat's stored images to the UI, nothing else.
+  protocol.handle('mcfile', (req) => {
+    const u = new URL(req.url)
+    const [, chatId, name] = u.pathname.split('/')
+    const p = u.hostname === 'chat' ? store.filePath(chatId, name) : null
+    if (!p) return new Response('Not found', { status: 404 })
+    return net.fetch(pathToFileURL(p).toString())
+  })
+  store.excludeFromBackups()
+  chat.setEmitter((e) => send('chat:event', e))
+  registerIpc()
+  buildMenu()
+  createWindow()
+  setInterval(() => {
+    if (win && win.isVisible()) memoryStatus().then((m) => send('memory', m), () => undefined)
+  }, 5000)
+})
+
+// Quit cleanly: stop agents, close their windows, and unload every model this app loaded.
+let cleaned = false
+app.on('before-quit', (e) => {
+  if (cleaned) return
+  e.preventDefault()
+  const timeout = new Promise((r) => setTimeout(r, 8000))
+  void Promise.race([Promise.allSettled([chat.shutdown(), unloadOwned()]), timeout]).finally(() => {
+    cleaned = true
+    app.quit()
+  })
+})
+
+app.on('window-all-closed', () => app.quit())

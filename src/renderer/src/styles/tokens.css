@@ -1,0 +1,79 @@
+/* Lightbox: cool graphite neutrals, one viewbox-cyan accent, amber only for "waiting for you". */
+@layer tokens, base, components, utilities;
+
+@layer tokens {
+  :root {
+    color-scheme: light dark;
+
+    /* Surfaces */
+    --surface: light-dark(#ffffff, #1a1d21);
+    --surface-2: light-dark(#f2f4f6, #22262b);
+    --surface-3: light-dark(#e8ecef, #2a2f35);
+    --sidebar-tint: light-dark(rgb(246 248 250 / 0.55), rgb(24 27 31 / 0.55));
+    --panel: light-dark(#e6ebef, #121518);
+    --line: light-dark(#e1e5e9, #2d3238);
+    --line-strong: light-dark(#cdd3d9, #3a4047);
+
+    /* Ink */
+    --ink: light-dark(#15191e, #e7eaed);
+    --ink-2: light-dark(#4b5560, #aab2bb);
+    --ink-3: light-dark(#66707b, #8b949e);
+    --ink-on-accent: light-dark(#ffffff, #04202a);
+
+    /* Accent: viewbox cyan */
+    --accent: light-dark(#0a7ca2, #4fc3e8);
+    --accent-strong: light-dark(#086887, #7fd5f0);
+    --accent-soft: color-mix(in oklch, var(--accent) 13%, transparent);
+    --accent-line: color-mix(in oklch, var(--accent) 45%, transparent);
+
+    /* States */
+    --amber: light-dark(#9a5b00, #f2b24c);
+    --amber-soft: color-mix(in oklch, var(--amber) 14%, transparent);
+    --danger: light-dark(#bf3328, #ff7b6e);
+    --danger-soft: color-mix(in oklch, var(--danger) 12%, transparent);
+    --ok: light-dark(#1d7a46, #5cd08c);
+
+    /* The viewbox: a lit surface the agent's screen sits on */
+    --viewbox: light-dark(#f8fbfc, #d5dee4);
+    --viewbox-lit: light-dark(#ffffff, #e9f0f4);
+    --viewbox-frame: light-dark(#cfd7dd, #2b3137);
+
+    /* Type */
+    --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif;
+    --font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
+    --t-xs: 0.71875rem; /* 11.5 */
+    --t-sm: 0.8125rem; /* 13   */
+    --t-md: 0.9375rem; /* 15   */
+    --t-lg: 1.0625rem; /* 17   */
+    --t-xl: 1.3125rem; /* 21   */
+
+    /* Space and shape */
+    --s-1: 4px;
+    --s-2: 8px;
+    --s-3: 12px;
+    --s-4: 16px;
+    --s-5: 24px;
+    --s-6: 32px;
+    --s-7: 48px;
+    --r-control: 7px;
+    --r-bubble: 14px;
+    --r-sheet: 12px;
+    --r-composer: 16px;
+    --shadow-pop: 0 10px 30px -8px rgb(10 20 30 / 0.28), 0 2px 6px rgb(10 20 30 / 0.12);
+    --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+    --sidebar-w: 264px;
+    --agent-w: 452px;
+    --bar-h: 52px;
+  }
+
+  :root[data-capture='true'] {
+    --sidebar-tint: light-dark(#eef1f4, #1f2327);
+  }
+
+  :root[data-theme='light'] {
+    color-scheme: light;
+  }
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+  }
+}

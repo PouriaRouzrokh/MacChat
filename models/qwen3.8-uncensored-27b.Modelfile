@@ -1,0 +1,13 @@
+# huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF (UD-DW-Q4_K_M, 16.6 GB) with its bf16 vision projector
+# Put the two files next to this Modelfile, then: ollama create <name> -f this.Modelfile
+FROM ./Huihui-Qwen3.8-27B-abliterated-UD-DW-Q4_K_M.gguf
+FROM ./mmproj-model-bf16.gguf
+TEMPLATE {{ .Prompt }}
+RENDERER qwen3.8
+PARSER qwen3.5
+PARAMETER top_k 20
+PARAMETER top_p 0.95
+PARAMETER min_p 0
+PARAMETER presence_penalty 0
+PARAMETER repeat_penalty 1
+PARAMETER temperature 1

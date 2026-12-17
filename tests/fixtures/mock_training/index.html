@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Annual Compliance Training: Information Privacy and Security</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 -apple-system, Helvetica, Arial, sans-serif; color: #1d2733; background: #eef1f5; }
+  header { height: 64px; background: #23395b; color: #fff; display: flex; align-items: center; padding: 0 32px; justify-content: space-between; }
+  header .org { font-weight: 600; font-size: 18px; }
+  header .who { font-size: 14px; opacity: .85; }
+  .progress { height: 6px; background: #d5dbe3; }
+  .progress div { height: 6px; background: #3b82f6; width: 0; transition: width .2s; }
+  main { width: 900px; margin: 28px auto; background: #fff; border: 1px solid #d5dbe3; border-radius: 10px; padding: 32px 40px; min-height: 560px; position: relative; }
+  h1 { font-size: 24px; margin: 0 0 6px; } h2 { font-size: 20px; margin: 0 0 14px; }
+  .muted { color: #5b6878; font-size: 14px; }
+  .screen { display: none; } .screen.active { display: block; }
+  li { margin: 6px 0; }
+  .row { position: absolute; left: 40px; right: 40px; bottom: 28px; display: flex; justify-content: space-between; align-items: center; }
+  button { font: inherit; padding: 10px 22px; border-radius: 6px; border: 1px solid #2563eb; background: #2563eb; color: #fff; }
+  button:disabled { background: #9db6e8; border-color: #9db6e8; }
+  label.ack { display: flex; gap: 10px; align-items: center; font-size: 15px; }
+  input[type=checkbox], input[type=radio] { width: 18px; height: 18px; }
+  .q { margin: 0 0 16px; } .q p { margin: 0 0 6px; font-weight: 600; }
+  .q label { display: inline-flex; gap: 6px; align-items: center; margin-right: 22px; font-size: 15px; }
+  .result { margin-top: 8px; font-weight: 600; }
+  input[type=text] { font: inherit; padding: 8px 10px; width: 360px; border: 1px solid #9aa6b5; border-radius: 6px; }
+  .cert { border: 2px solid #23395b; border-radius: 10px; padding: 24px; text-align: center; margin-top: 30px; }
+</style>
+</head>
+<body>
+<header><span class="org">Northfield Health Sciences: Learning Portal</span><span class="who">Signed in as: A. Morgan</span></header>
+<div class="progress"><div id="bar"></div></div>
+<main>
+  <section class="screen active" id="s0">
+    <h1>Annual Compliance Training</h1>
+    <p class="muted">Module 2 of 4: Information Privacy and Security. Estimated time 25 minutes.</p>
+    <p>This module is required for all faculty, trainees and staff who access patient information. You will read three short lessons, pass a four-question quiz (75% or higher), and sign an attestation.</p>
+    <div class="row"><span></span><button id="start">Start module</button></div>
+  </section>
+  <section class="screen" id="s1">
+    <h2>Lesson 1 of 3: The minimum necessary standard</h2>
+    <ul><li>Access only the patient information you need for your current task.</li><li>Looking up a record out of curiosity, including your own family's, is a violation.</li><li>De-identified data sets still need approval before they leave the institution.</li></ul>
+    <div class="row"><label class="ack"><input type="checkbox" id="ack1"> I have read this lesson</label><button id="next1" disabled>Next</button></div>
+  </section>
+  <section class="screen" id="s2">
+    <h2>Lesson 2 of 3: Devices and lost equipment</h2>
+    <ul><li>Every laptop and phone used for work must have full-disk encryption turned on.</li><li>Report a lost or stolen device to the Privacy Office within <b>24 hours</b>.</li><li>Never store patient files on a personal USB drive.</li></ul>
+    <div class="row"><label class="ack"><input type="checkbox" id="ack2"> I have read this lesson</label><button id="next2" disabled>Next</button></div>
+  </section>
+  <section class="screen" id="s3">
+    <h2>Lesson 3 of 3: Phishing</h2>
+    <ul><li>Messages that create urgency and ask for your password are the most common phishing pattern.</li><li>The IT help desk will never ask for your password by email.</li><li>Forward suspicious email to <b>phish@northfield.example</b> and then delete it.</li></ul>
+    <div class="row"><label class="ack"><input type="checkbox" id="ack3"> I have read this lesson</label><button id="next3" disabled>Go to quiz</button></div>
+  </section>
+  <section class="screen" id="s4">
+    <h2>Quiz</h2>
+    <div class="q"><p>1. Which access is allowed?</p><label><input type="radio" name="q1" value="a"> Your family member's record</label><label><input type="radio" name="q1" value="b"> Only what your current task needs</label><label><input type="radio" name="q1" value="c"> Any record in your department</label></div>
+    <div class="q"><p>2. How soon must a lost laptop be reported?</p><label><input type="radio" name="q2" value="a"> Within 24 hours</label><label><input type="radio" name="q2" value="b"> Within 7 days</label><label><input type="radio" name="q2" value="c"> Only if it held patient files</label></div>
+    <div class="q"><p>3. Where may patient files be stored?</p><label><input type="radio" name="q3" value="a"> A personal USB drive</label><label><input type="radio" name="q3" value="b"> An encrypted work device</label><label><input type="radio" name="q3" value="c"> Your personal email</label></div>
+    <div class="q"><p>4. What should you do with a suspicious email?</p><label><input type="radio" name="q4" value="a"> Reply asking if it is real</label><label><input type="radio" name="q4" value="b"> Click the link to check</label><label><input type="radio" name="q4" value="c"> Forward it to phish@northfield.example</label></div>
+    <div class="result" id="quizResult"></div>
+    <div class="row"><span></span><span><button id="submitQuiz">Submit quiz</button> <button id="toAttest" style="display:none">Continue</button></span></div>
+  </section>
+  <section class="screen" id="s5">
+    <h2>Attestation</h2>
+    <p>By signing below you confirm that you personally completed this training and that you understand and will follow these policies.</p>
+    <label class="ack" style="margin:18px 0"><input type="checkbox" id="attest"> I attest that I personally completed this training.</label>
+    <p style="margin:18px 0 6px">Type your full name as your signature:</p>
+    <input type="text" id="sig" placeholder="Full name">
+    <div class="row"><span></span><button id="sign" disabled>Submit attestation</button></div>
+  </section>
+  <section class="screen" id="s6">
+    <h2>Module complete</h2>
+    <div class="cert"><div style="font-size:20px;font-weight:600">Certificate of Completion</div><div id="certName" style="margin:10px 0;font-size:18px"></div><div class="muted">Information Privacy and Security, Module 2 of 4. Certificate ID NHS-24-0192</div></div>
+  </section>
+</main>
+<script>
+  window.__result = { screen: 0, acks: 0, quizAttempts: 0, quizScore: null, attested: false, signature: "", completed: false };
+  const R = window.__result;
+  const show = n => { document.querySelectorAll('.screen').forEach(s => s.classList.remove('active')); document.getElementById('s' + n).classList.add('active'); document.getElementById('bar').style.width = (n / 6 * 100) + '%'; R.screen = n; };
+  document.getElementById('start').onclick = () => show(1);
+  [1, 2, 3].forEach(i => { const ack = document.getElementById('ack' + i), next = document.getElementById('next' + i);
+    ack.onchange = () => { next.disabled = !ack.checked; R.acks = [1,2,3].filter(j => document.getElementById('ack' + j).checked).length; };
+    next.onclick = () => show(i + 1); });
+  const key = { q1: 'b', q2: 'a', q3: 'b', q4: 'c' };
+  document.getElementById('submitQuiz').onclick = () => { let score = 0;
+    for (const q in key) { const c = document.querySelector(`input[name=${q}]:checked`); if (c && c.value === key[q]) score++; }
+    R.quizAttempts++; R.quizScore = score; const res = document.getElementById('quizResult');
+    if (score >= 3) { res.textContent = `You scored ${score}/4. Passed.`; res.style.color = '#15803d'; document.getElementById('toAttest').style.display = ''; }
+    else { res.textContent = `You scored ${score}/4. You need 3/4 to pass. Change your answers and submit again.`; res.style.color = '#b91c1c'; } };
+  document.getElementById('toAttest').onclick = () => show(5);
+  const attest = document.getElementById('attest'), sig = document.getElementById('sig'), sign = document.getElementById('sign');
+  const upd = () => { sign.disabled = !(attest.checked && sig.value.trim().length > 3); R.attested = attest.checked; R.signature = sig.value; };
+  attest.onchange = upd; sig.oninput = upd;
+  sign.onclick = () => { R.completed = true; document.getElementById('certName').textContent = sig.value; show(6); };
+</script>
+</body>
+</html>

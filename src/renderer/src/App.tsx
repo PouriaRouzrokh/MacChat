@@ -1,0 +1,458 @@
+import type { Chat, ChatEvent, ChatSummary, LoadCheck, MemoryStatus, ModelInfo, ProgressEvent, SendRequest, Settings } from '@shared/types'
+import { Globe, Image as ImageIcon, LockOpen, PanelLeft, PanelRight, ShieldCheck } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AgentPanel } from './components/AgentPanel'
+import { Composer } from './components/Composer'
+import { Confirm, Toast } from './components/Dialogs'
+import { MessageView } from './components/MessageView'
+import { ModelPicker } from './components/ModelPicker'
+import { SettingsDialog, type SettingsTab } from './components/SettingsDialog'
+import { Sidebar } from './components/Sidebar'
+import { api, gb, shortName } from './lib'
+
+type Frame = { dataUrl: string; width: number; height: number }
+const clean = (e: unknown) => (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+
+export default function App() {
+  const [settings, setSettings] = useState<Settings | null>(null)
+  const [chats, setChats] = useState<ChatSummary[]>([])
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const [chat, setChat] = useState<Chat | null>(null)
+  const [models, setModels] = useState<ModelInfo[]>([])
+  const [mem, setMem] = useState<MemoryStatus | null>(null)
+  const [streaming, setStreaming] = useState<Record<string, boolean>>({})
+  const [loading, setLoading] = useState<{ chatId: string; model: string; sizeBytes: number } | null>(null)
+  const [frames, setFrames] = useState<Record<string, Frame>>({})
+  const [browser, setBrowser] = useState({ open: false, visible: false, windows: 0 })
+  const [agentOpen, setAgentOpen] = useState(true)
+  const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [tab, setTab] = useState<SettingsTab>('general')
+  const [jobs, setJobs] = useState<ProgressEvent[]>([])
+  const [blocked, setBlocked] = useState<{ chatId: string; model: string; check: Extract<LoadCheck, { ok: false }> } | null>(null)
+  const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null)
+  const [renamingId, setRenamingId] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
+  const scroller = useRef<HTMLDivElement>(null)
+  const stick = useRef(true)
+  const activeRef = useRef<string | null>(null)
+  const pendingDelete = useRef<{ id: string; timer: number } | null>(null)
+  activeRef.current = activeId
+
+  const refreshChats = useCallback(async () => setChats(await api().chats.list()), [])
+  const refreshModels = useCallback(async () => {
+    try {
+      setModels(await api().models.list())
+    } catch {
+      setModels([])
+    }
+  }, [])
+
+  // ---------- boot ----------
+  useEffect(() => {
+    void (async () => {
+      setSettings(await api().settings.get())
+      await Promise.all([refreshChats(), refreshModels(), api().memory.status().then(setMem)])
+    })()
+    const offs = [
+      api().on.memory(setMem),
+      api().on.progress((p) => {
+        setJobs((cur) => [...cur.filter((j) => j.id !== p.id), p])
+        if (p.done && !p.error) {
+          void refreshModels()
+          setTimeout(() => setJobs((cur) => cur.filter((j) => j.id !== p.id)), 4000)
+        }
+      }),
+      api().on.chat(onEvent),
+      api().on.menu((cmd) => {
+        if (cmd === 'new-chat') void newChat(false)
+        if (cmd === 'new-private-chat') void newChat(true)
+        if (cmd === 'settings') openSettings('general')
+        if (cmd === 'toggle-sidebar') setSidebarOpen((v) => !v)
+        if (cmd === 'find') {
+          setSidebarOpen(true)
+          setTimeout(() => searchRef.current?.focus(), 50)
+        }
+      })
+    ]
+    return () => offs.forEach((off) => off())
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // ---------- theme ----------
+  useEffect(() => {
+    if (!settings) return
+    const root = document.documentElement
+    if (settings.theme === 'system') delete root.dataset.theme
+    else root.dataset.theme = settings.theme
+  }, [settings?.theme])
+
+  // ---------- events from the main process ----------
+  const onEvent = useCallback((e: ChatEvent) => {
+    const mine = e.chatId === activeRef.current
+    switch (e.type) {
+      case 'chat-updated':
+        if (mine) setChat(structuredClone(e.chat))
+        void refreshChats()
+        break
+      case 'message-start':
+        setStreaming((s) => ({ ...s, [e.chatId]: true }))
+        setLoading(null)
+        if (mine)
+          setChat((c) =>
+            c && !c.messages.some((m) => m.id === e.messageId)
+              ? { ...c, messages: [...c.messages, { id: e.messageId, role: 'assistant', content: '', model: e.model, createdAt: Date.now() }] }
+              : c
+          )
+        break
+      case 'delta':
+        if (mine)
+          setChat((c) =>
+            c
+              ? {
+                  ...c,
+                  messages: c.messages.map((m) =>
+                    m.id === e.messageId ? { ...m, content: m.content + (e.content ?? ''), thinking: e.thinking ? (m.thinking ?? '') + e.thinking : m.thinking } : m
+                  )
+                }
+              : c
+          )
+        break
+      case 'message-end':
+        setStreaming((s) => ({ ...s, [e.chatId]: false }))
+        break
+      case 'loading-model':
+        setLoading({ chatId: e.chatId, model: e.model, sizeBytes: e.sizeBytes })
+        break
+      case 'model-ready':
+        setLoading(null)
+        break
+      case 'blocked':
+        setLoading(null)
+        setStreaming((s) => ({ ...s, [e.chatId]: false }))
+        if (!e.check.ok) setBlocked({ chatId: e.chatId, model: e.model, check: e.check })
+        break
+      case 'error':
+        setLoading(null)
+        setStreaming((s) => ({ ...s, [e.chatId]: false }))
+        setNotice(e.message)
+        break
+      case 'agent-frame':
+        setFrames((f) => ({ ...f, [e.chatId]: { dataUrl: e.dataUrl, width: e.width, height: e.height } }))
+        break
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // ---------- selecting chats ----------
+  const selectChat = useCallback(async (id: string | null) => {
+    setActiveId(id)
+    setNotice(null)
+    stick.current = true
+    setChat(id ? await api().chats.get(id) : null)
+  }, [])
+
+  const newChat = useCallback(
+    async (isPrivate: boolean) => {
+      const c = await api().chats.create({ private: isPrivate })
+      await refreshChats()
+      await selectChat(c.id)
+    },
+    [refreshChats, selectChat]
+  )
+
+  useEffect(() => {
+    if (!activeId) {
+      setBrowser({ open: false, visible: false, windows: 0 })
+      return
+    }
+    const tick = () => api().agent.state(activeId).then(setBrowser, () => undefined)
+    void tick()
+    const t = setInterval(tick, 1500)
+    return () => clearInterval(t)
+  }, [activeId])
+
+  // ---------- auto-scroll ----------
+  useEffect(() => {
+    const el = scroller.current
+    if (el && stick.current) el.scrollTop = el.scrollHeight
+  }, [chat])
+
+  const openSettings = (t: SettingsTab) => {
+    setTab(t)
+    setSettingsOpen(true)
+  }
+
+  const updateSettings = async (patch: Partial<Settings>) => setSettings(await api().settings.set(patch))
+
+  const model = models.find((m) => m.name === (chat?.model ?? settings?.defaultModel))
+  const agentMsg = useMemo(() => [...(chat?.messages ?? [])].reverse().find((m) => m.agent), [chat])
+  const agentRunning = !!agentMsg && ['starting', 'running', 'paused', 'waiting-user'].includes(agentMsg.agent!.status)
+  const busy = !!(activeId && streaming[activeId]) || (loading?.chatId === activeId && !!loading)
+
+  // Open the panel when a new task starts in this chat.
+  const lastAgentId = useRef<string | null>(null)
+  useEffect(() => {
+    if (agentMsg && agentMsg.id !== lastAgentId.current) {
+      lastAgentId.current = agentMsg.id
+      if (agentRunning) setAgentOpen(true)
+    }
+  }, [agentMsg, agentRunning])
+
+  // ---------- actions ----------
+  const send = async (req: SendRequest) => {
+    let id = activeId
+    if (!id) {
+      const c = await api().chats.create({})
+      id = c.id
+      await selectChat(id)
+      if (model) await api().chats.setModel(id, model.name)
+    }
+    stick.current = true
+    setNotice(null)
+    if (req.agent) setAgentOpen(true)
+    await api().chat.send(id, req)
+  }
+
+  const chooseModel = async (name: string) => {
+    if (activeId) setChat(await api().chats.setModel(activeId, name))
+    await updateSettings({ defaultModel: name })
+  }
+
+  const deleteChat = (id: string) => {
+    // Undo window first; the folder is deleted for real when the toast expires.
+    if (pendingDelete.current) {
+      window.clearTimeout(pendingDelete.current.timer)
+      void api().chats.delete(pendingDelete.current.id)
+    }
+    const title = chats.find((c) => c.id === id)?.title ?? 'Chat'
+    setChats((cs) => cs.filter((c) => c.id !== id))
+    if (id === activeId) void selectChat(null)
+    const timer = window.setTimeout(async () => {
+      pendingDelete.current = null
+      setToast(null)
+      await api().chats.delete(id)
+      void refreshChats()
+    }, 6000)
+    pendingDelete.current = { id, timer }
+    setToast({
+      text: `Deleted “${title.length > 40 ? title.slice(0, 38) + '…' : title}”`,
+      undo: () => {
+        window.clearTimeout(timer)
+        pendingDelete.current = null
+        setToast(null)
+        void refreshChats()
+      }
+    })
+  }
+
+  const chatContext = async (id: string) => {
+    const choice = await api().app.contextMenu([
+      { id: 'rename', label: 'Rename' },
+      { id: 'sep', type: 'separator' },
+      { id: 'delete', label: 'Delete Chat' }
+    ])
+    if (choice === 'rename') setRenamingId(id)
+    if (choice === 'delete') deleteChat(id)
+  }
+
+  const retryAfterBlock = async (unload: boolean) => {
+    if (!blocked) return
+    const b = blocked
+    setBlocked(null)
+    if (unload) for (const m of b.check.kind === 'other-loaded' ? b.check.loaded : []) await api().models.unload(m.name)
+    await api().chat.regenerate(b.chatId)
+  }
+
+  if (!settings) return null
+
+  const empty = !chat || chat.messages.length === 0
+  const showAgent = !!agentMsg && agentOpen && !!chat
+
+  return (
+    <div className="app" data-sidebar={sidebarOpen ? 'open' : 'closed'} data-agent={showAgent ? 'open' : 'closed'}>
+      <Sidebar
+        ref={searchRef}
+        chats={chats}
+        activeId={activeId}
+        mem={mem}
+        onSelect={(id) => void selectChat(id)}
+        onNew={() => void newChat(false)}
+        onRename={async (id, title) => {
+          await api().chats.rename(id, title)
+          void refreshChats()
+          if (id === activeId) setChat(await api().chats.get(id))
+        }}
+        onContext={chatContext}
+        renamingId={renamingId}
+        setRenamingId={setRenamingId}
+        onSettings={() => openSettings('general')}
+        onUnload={(n) => void api().models.unload(n).then(() => api().memory.status().then(setMem))}
+      />
+
+      <main className="main">
+        <header className="topbar drag">
+          <button type="button" className="icon-btn" aria-label={sidebarOpen ? 'Hide the sidebar' : 'Show the sidebar'} title="Toggle the sidebar (⌘⇧S)" onClick={() => setSidebarOpen((v) => !v)}>
+            <PanelLeft />
+          </button>
+          <h1 className="chat-name">
+            {chat?.title ?? 'New chat'}
+            {chat?.private && <span className="private-note">Private</span>}
+          </h1>
+          <div className="topbar-actions">
+            <ModelPicker models={models} value={chat?.model ?? settings.defaultModel} mem={mem} onChange={(n) => void chooseModel(n)} onManage={() => openSettings('models')} />
+            {agentMsg && (
+              <button type="button" className="icon-btn" aria-pressed={showAgent} aria-label="Show the browser panel" title="Browser panel" onClick={() => setAgentOpen((v) => !v)}>
+                <PanelRight />
+              </button>
+            )}
+          </div>
+        </header>
+
+        <div
+          className="scroller"
+          ref={scroller}
+          onScroll={(e) => {
+            const el = e.currentTarget
+            stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+          }}
+        >
+          <div className="column">
+            {empty ? (
+              <EmptyState models={models} mem={mem} hasModel={!!model} onManage={() => openSettings('models')} />
+            ) : (
+              <div className="thread">
+                {chat!.messages.map((m, i) => (
+                  <MessageView
+                    key={m.id}
+                    chatId={chat!.id}
+                    msg={m}
+                    isLast={i === chat!.messages.length - 1}
+                    streaming={!!streaming[chat!.id]}
+                    onRegenerate={() => void api().chat.regenerate(chat!.id).catch((e) => setNotice(clean(e)))}
+                    onEdit={(t) => void api().chat.edit(chat!.id, m.id, t).catch((e) => setNotice(clean(e)))}
+                    onOpenAgent={() => setAgentOpen(true)}
+                  />
+                ))}
+                {loading?.chatId === chat!.id && (
+                  <div className="status-line" role="status">
+                    <span className="bar" />
+                    Loading {shortName(loading.model)} into memory ({gb(loading.sizeBytes)}). The first load takes a little while.
+                  </div>
+                )}
+                {notice && (
+                  <div className="msg-error" role="alert">
+                    <p>{notice}</p>
+                    <button type="button" className="btn" onClick={() => setNotice(null)}>
+                      Dismiss
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="composer-wrap">
+          <div className="column">
+            <Composer
+              model={model}
+              busy={busy}
+              isPrivate={!!chat?.private}
+              agentRunning={agentRunning}
+              defaultStartUrl={settings.agent.startUrl}
+              thinkingDefault={settings.thinking}
+              onSend={send}
+              onStop={() => activeId && void api().chat.stop(activeId)}
+              focusKey={activeId}
+            />
+          </div>
+        </div>
+      </main>
+
+      {showAgent && agentMsg && (
+        <AgentPanel
+          chatId={chat!.id}
+          msg={agentMsg}
+          frame={frames[chat!.id] ?? null}
+          browser={browser}
+          onControl={(cmd, note) => void api().agent.control(chat!.id, cmd, note).then(() => api().agent.state(chat!.id).then(setBrowser))}
+          onHide={() => setAgentOpen(false)}
+        />
+      )}
+
+      <SettingsDialog
+        open={settingsOpen}
+        tab={tab}
+        setTab={setTab}
+        onClose={() => setSettingsOpen(false)}
+        settings={settings}
+        onChange={(p) => void updateSettings(p)}
+        models={models}
+        refreshModels={() => void refreshModels()}
+        mem={mem}
+        jobs={jobs}
+        onDeleteAllChats={async () => {
+          await api().chats.deleteAll()
+          await selectChat(null)
+          await refreshChats()
+        }}
+      />
+
+      <Confirm
+        open={!!blocked}
+        title={blocked?.check.kind === 'other-loaded' ? 'Another model is in memory' : blocked?.check.kind === 'too-big' ? 'Not enough free memory' : 'Ollama isn’t running'}
+        confirmLabel={blocked?.check.kind === 'other-loaded' ? 'Unload it and continue' : 'Try again'}
+        danger={blocked?.check.kind === 'other-loaded'}
+        cancelLabel="Wait"
+        onCancel={() => setBlocked(null)}
+        onConfirm={() => void retryAfterBlock(blocked?.check.kind === 'other-loaded')}
+      >
+        <p>{blocked?.check.message}</p>
+        {blocked?.check.kind === 'other-loaded' && (
+          <p>It may be another Claude session or app working right now. Unloading it interrupts that work. Waiting is safest; send your message again once it’s done.</p>
+        )}
+        {blocked?.check.kind === 'too-big' && <p>Close memory-heavy apps or choose a smaller model, then try again.</p>}
+      </Confirm>
+
+      {toast && <Toast text={toast.text} action={toast.undo ? 'Undo' : undefined} onAction={toast.undo} />}
+    </div>
+  )
+}
+
+function EmptyState({ models, mem, hasModel, onManage }: { models: ModelInfo[]; mem: MemoryStatus | null; hasModel: boolean; onManage: () => void }) {
+  return (
+    <div className="empty">
+      <h2>What should we work on?</h2>
+      <ul>
+        <li>
+          <LockOpen />
+          <span>Pick a model at the top right. The ones marked Uncensored answer without refusing.</span>
+        </li>
+        <li>
+          <ImageIcon />
+          <span>Paste or drop images for models with the Vision badge.</span>
+        </li>
+        <li>
+          <Globe />
+          <span>Switch on Browser to hand over a task. The agent works in its own window, and you can watch it here or take over to log in.</span>
+        </li>
+        <li>
+          <ShieldCheck />
+          <span>Everything runs on this Mac. Start a private chat with ⌘⇧N when nothing should be saved.</span>
+        </li>
+      </ul>
+      {mem && !mem.ollamaUp && <div className="setup">Ollama isn’t running. Open the Ollama app, and your models will appear here.</div>}
+      {mem?.ollamaUp && models.length === 0 && (
+        <div className="setup">
+          No models in Ollama yet.{' '}
+          <button type="button" className="btn" onClick={onManage}>
+            Add a model
+          </button>
+        </div>
+      )}
+      {mem?.ollamaUp && models.length > 0 && !hasModel && <div className="setup">Choose a model at the top right to begin.</div>}
+    </div>
+  )
+}

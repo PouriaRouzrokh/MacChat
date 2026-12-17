@@ -1,0 +1,13 @@
+# lavendercomputing/Holo4-35B-A3B-Heretic-GSQ-RCO-GGUF (quant/…IQ4_XS, 17.3 GB) with the f16 projector from jduraes/Holo4-35B-A3B-heretic-Q6_K
+# Put the two files next to this Modelfile, then: ollama create <name> -f this.Modelfile
+FROM ./Holo4-35B-A3B-Heretic-GSQ-RCO-IQ4_XS.gguf
+FROM ./mmproj-model-f16.gguf
+TEMPLATE {{ .Prompt }}
+RENDERER qwen3.5
+PARSER qwen3.5
+PARAMETER top_k 20
+PARAMETER top_p 0.95
+PARAMETER min_p 0
+PARAMETER presence_penalty 0
+PARAMETER repeat_penalty 1
+PARAMETER temperature 0.7
