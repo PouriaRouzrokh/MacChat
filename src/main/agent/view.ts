@@ -8,15 +8,24 @@ interface Size {
   height: number
 }
 
-/** Page zoom for a page shown this wide: the page always lays out PAGE_WIDTH CSS pixels wide (see fitPage). */
-export function pageZoom(width: number): number {
-  return Math.min(5, Math.max(0.25, width / PAGE_WIDTH))
+const MIN_ZOOM = 0.75
+const MAX_ZOOM = 1.25
+
+/**
+ * Page zoom for a page shown this wide. While the agent works, the page lays out exactly PAGE_WIDTH wide,
+ * the desktop layout its models were tested on (a zoom floor of 75% narrowed it in a small pane, and Holo4
+ * went round in circles looking for buttons that had moved below the fold). Browsing yourself, the zoom
+ * stays between 75% and 125%: text stays readable in a narrow pane, and a wide pane doesn't blow pages up.
+ */
+export function pageZoom(width: number, forAgent = false): number {
+  const z = width / PAGE_WIDTH
+  return forAgent ? Math.min(5, Math.max(0.25, z)) : Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z))
 }
 
 /**
  * The DevTools Page.captureScreenshot clip for the visible viewport. Its units are on-screen points, so the
- * scroll offset (CSS pixels) is multiplied by the zoom. `scale` renders it `outWidth` pixels wide: sharp,
- * not upscaled. The model gets it PAGE_WIDTH wide, one image pixel per CSS pixel.
+ * scroll offset (CSS pixels) is multiplied by the zoom. `scale` renders it `outWidth` pixels wide (the model
+ * always gets PAGE_WIDTH), straight from the page rather than resized from a picture of it.
  */
 export function screenshotClip(view: Size, scroll: { x: number; y: number }, zoom: number, outWidth: number) {
   return { x: scroll.x * zoom, y: scroll.y * zoom, width: view.width, height: view.height, scale: outWidth / view.width }

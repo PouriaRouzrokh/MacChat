@@ -16,10 +16,18 @@ describe('fitPage', () => {
 })
 
 describe('pageZoom', () => {
-  it('scales the 1280-px page to the width it is shown at', () => {
-    expect(pageZoom(640)).toBe(0.5)
-    expect(pageZoom(1920)).toBe(1.5)
-    expect(pageZoom(100)).toBe(0.25)
+  it('scales a 1280-px layout to the width it is shown at', () => {
+    expect(pageZoom(1120)).toBe(0.875)
+    expect(pageZoom(1280)).toBe(1)
+  })
+  it('keeps text readable in a narrow pane and normal-sized in a wide one', () => {
+    expect(pageZoom(640)).toBe(0.75)
+    expect(pageZoom(2400)).toBe(1.25)
+  })
+  it('gives the agent the 1280-px layout at any width', () => {
+    expect(pageZoom(640, true)).toBe(0.5)
+    expect(pageZoom(1920, true)).toBe(1.5)
+    expect(pageZoom(100, true)).toBe(0.25)
   })
 })
 

@@ -6,7 +6,7 @@
 // agent the moment you take over. Pop-ups and new-tab links open as tabs here, and the agent follows them.
 // The shared profile keeps logins; a private profile forgets everything when its browser closes.
 
-import { BrowserWindow, nativeImage, session, WebContentsView, type Rectangle, type WebContents } from 'electron'
+import { BrowserWindow, nativeImage, session, webContents, WebContentsView, type Rectangle, type WebContents } from 'electron'
 import { PAGE_WIDTH } from '../../shared/page'
 import { CLOSED_BROWSER, type BrowserState } from '../../shared/types'
 import { addressToUrl, cssPoint, fingerprint, pageZoom, screenshotClip } from './view'
@@ -60,6 +60,7 @@ interface Tab {
   id: number
   view: WebContentsView
   openerId?: number
+  shown?: boolean // has shown a page (its first load committed)
 }
 
 let nextTabId = 1
@@ -80,6 +81,7 @@ export class AgentBrowser {
   private size = { ...DEFAULT_SIZE }
   private origin = { x: 0, y: 0 }
   private agentInput = 0
+  private agentWorking = false
   private closed = false
 
   constructor(
@@ -185,8 +187,19 @@ export class AgentBrowser {
       }
     }))
     wc.on('did-navigate', () => {
+      tab.shown = true
       this.applyZoom(tab) // Chromium resets page zoom on every navigation
       changed()
+    })
+    // A page that opens a named window again (window.open(url, 'policy') while that pop-up is still open)
+    // navigates the existing tab instead of opening a new one. A browser brings that window to the front.
+    // (A new tab's own first load also comes from its opener; that one is handled where the tab is made.)
+    wc.on('did-start-navigation', (e) => {
+      if (!tab.shown || !e.isMainFrame || e.isSameDocument || !e.initiator || tab.id === this.activeId) return
+      const from = webContents.fromFrame(e.initiator)
+      if (!from || from === wc) return
+      this.activateTab(tab.id)
+      this.onTabEvent(`The page opened ${e.url} in a tab that was already open. You are now looking at it.`)
     })
     wc.on('did-navigate-in-page', changed)
     wc.on('page-title-updated', changed)
@@ -305,10 +318,19 @@ export class AgentBrowser {
     }
   }
 
+  /** While a task runs, pages take the agent's layout (see pageZoom). Returns whether the zoom changed. */
+  setAgentWorking(on: boolean): boolean {
+    if (this.agentWorking === on) return false
+    this.agentWorking = on
+    const before = this.tabs.map((t) => (t.view.webContents.isDestroyed() ? 0 : t.view.webContents.getZoomFactor()))
+    for (const t of this.tabs) this.applyZoom(t)
+    return this.tabs.some((t, i) => !t.view.webContents.isDestroyed() && t.view.webContents.getZoomFactor() !== before[i])
+  }
+
   private applyZoom(t: Tab): void {
     const wc = t.view.webContents
     if (wc.isDestroyed()) return
-    const z = pageZoom(this.size.width)
+    const z = pageZoom(this.size.width, this.agentWorking)
     if (Math.abs(wc.getZoomFactor() - z) > 0.001) wc.setZoomFactor(z)
   }
 
@@ -321,6 +343,11 @@ export class AgentBrowser {
     // loadURL rejects on failed or aborted loads (e.g. a redirect) and never settles on a page that keeps
     // loading; either way the page is usable, so cap the wait.
     await Promise.race([this.wc().loadURL(url).catch(() => undefined), sleep(15000)])
+  }
+
+  /** Give the page on screen the keyboard, as a browser does after you press Enter in its address bar. */
+  focusPage(): void {
+    if (this.placed) this.wc().focus()
   }
 
   back(): void {
@@ -377,7 +404,7 @@ export class AgentBrowser {
     return shot.data
   }
 
-  /** What the model sees: the page PAGE_WIDTH pixels wide, one image pixel per CSS pixel. */
+  /** What the model sees: the visible page, PAGE_WIDTH pixels wide. */
   async screenshot(): Promise<Screenshot> {
     let base64: string
     try {

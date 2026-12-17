@@ -23,7 +23,7 @@ Stack: Electron 45 + electron-vite 6 + React 19 + TypeScript, Node 22. Models ru
 The Mac has 32 GB of unified memory. On 2026-12-16 it kernel-panicked because two ~17 GB models were loaded at
 the same time (one in LM Studio, one in Ollama used by another Claude session). So:
 
-- Never load a model while another one is resident. Check `ollama ps` and wired memory (`vm_stat`) first.
+- Never load a model while another one is resident. Check `curl -s 127.0.0.1:11434/api/ps` and wired memory (`vm_stat`) first. Don't use the `ollama` CLI for checks: when the server is down it opens the Ollama app, window and all.
   Other local programs (for example another Claude Code session) may use Ollama at the same time.
 - Use Ollama only, never LM Studio. Don't restart Ollama while another session is using it.
 - The app enforces this itself in `src/main/memory.ts`. Never weaken that check.
@@ -41,7 +41,8 @@ in `~/Library/Application Support/Mac Chat/`, never in the tree. Test fixtures u
   - `chat.ts`: conversations, streaming, regenerate and edit; each chat's browser (open, place over the
     pane, commands, close); browser tasks and messages to a running agent.
   - `ollama.ts`: Ollama HTTP client.
-  - `ollamaApp.ts`: starting and quitting the Ollama server, its one-model safety settings, who else uses it.
+  - `ollamaApp.ts`: starting the Ollama server headless (`ollama serve`, never the Ollama app and its window),
+    quitting it, its one-model safety settings, who else uses it.
   - `memory.ts`: the memory guard.
   - `models.ts`: model catalog and load/unload lifecycle.
   - `store.ts`: chats on disk, real deletion, private chats in memory.
@@ -77,7 +78,8 @@ Operate surface: a tool the user lives in daily. Familiar Mac layout first, char
   pane; Expand gives it the window (the chat keeps a narrow column). The running task's status and controls
   sit in a strip above the composer.
 - **Signature:** the browser pane is a lit viewbox. The live page sits on a backlit surface that brightens
-  while the agent acts. Reviewing a step shows its screenshot with a thin crosshair on the click, and the
+  while the agent acts. Browsing yourself, the page fills the pane at a readable zoom (75–125%); while a task
+  is active the page takes the agent's 16:9–16:10, 1280-px layout and the steps run underneath. Reviewing a step shows its screenshot with a thin crosshair on the click, and the
   steps run underneath as a numbered film strip of thumbnails. The metaphor stays inside the pane.
 - **Native view rule:** the live page is a native view drawn above all HTML. Anything the UI draws over the
   pane (sheets, dialogs, the divider drag) must take the page off screen first; the pane then shows a still.

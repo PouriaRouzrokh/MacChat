@@ -208,6 +208,11 @@ function registerIpc(): void {
   })
 
   handle('ollama:restartSafely', () => ollamaApp.restartSafely(ownedSet()))
+  handle('ollama:start', async () => {
+    const r = await ollamaApp.ensureRunning(getSettings().ollama.safeSettings)
+    await memoryStatus().then((m) => send('memory', m), () => undefined)
+    return r
+  })
 
   handle('memory:status', () => memoryStatus())
   handle('app:info', () => ({ dataPath: store.dataRoot() }))

@@ -1,7 +1,7 @@
 import type { ChatSummary, MemoryStatus } from '@shared/types'
 import { Globe, Lock, Search, Settings, SquarePen } from 'lucide-react'
 import { forwardRef, useMemo, useState } from 'react'
-import { gb, groupByDate, shortName } from '../lib'
+import { api, gb, groupByDate, shortName } from '../lib'
 
 interface Props {
   chats: ChatSummary[]
@@ -101,8 +101,11 @@ function MemoryChip({ mem, onUnload }: { mem: MemoryStatus | null; onUnload: (na
         <span className="dot" />
         <span className="label">
           <b>Ollama isn’t running</b>
-          <span>Open the Ollama app to chat</span>
+          <span>Your models need it</span>
         </span>
+        <button type="button" className="btn btn-ghost" onClick={() => void api().ollama.start()}>
+          Start
+        </button>
       </div>
     )
   const mine = mem.loaded.find((m) => m.ownedByApp)

@@ -38,22 +38,28 @@ interface Props {
   models: ModelInfo[]
   value?: string
   mem: MemoryStatus | null
+  onOpen?: () => void
   onChange: (name: string) => void
   onManage: () => void
 }
 
-export function ModelPicker({ models, value, mem, onChange, onManage }: Props) {
+const MENU_W = 400
+const EDGE = 8
+
+export function ModelPicker({ models, value, mem, onOpen, onChange, onManage }: Props) {
   const [open, setOpen] = useState(false)
   const btn = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
-  const [pos, setPos] = useState({ top: 0, right: 0 })
+  const [pos, setPos] = useState({ top: 0, left: 0 })
   const current = models.find((m) => m.name === value)
   const live = modelLoadState(value, mem) === 'live'
 
   useLayoutEffect(() => {
     if (!open || !btn.current) return
+    // Right-aligned under the button, but never past either edge of the window (the chat column can be narrow).
     const r = btn.current.getBoundingClientRect()
-    setPos({ top: r.bottom + 6, right: window.innerWidth - r.right })
+    const width = Math.min(MENU_W, window.innerWidth - 2 * EDGE)
+    setPos({ top: r.bottom + 6, left: Math.max(EDGE, Math.min(r.right - width, window.innerWidth - width - EDGE)) })
     menu.current?.querySelector<HTMLButtonElement>('[aria-selected="true"], .model-option')?.focus()
   }, [open])
 
@@ -85,15 +91,18 @@ export function ModelPicker({ models, value, mem, onChange, onManage }: Props) {
   const sorted = [...models].sort((a, b) => a.name.localeCompare(b.name))
   return (
     <>
-      <button ref={btn} type="button" className="model-btn" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button ref={btn} type="button" className="model-btn" aria-haspopup="listbox" aria-expanded={open} onClick={() => {
+          if (!open) onOpen?.()
+          setOpen((o) => !o)
+        }}>
         {live && <span className="live" title="In memory" />}
         <span className="name">{current ? shortName(current) : value ? shortName(value) : 'Choose a model'}</span>
         <ChevronDown />
       </button>
       {open &&
         createPortal(
-        <div ref={menu} className="popover model-menu" role="listbox" aria-label="Models" style={{ top: pos.top, right: pos.right }}>
-          {sorted.length === 0 && <p className="agent-empty">No models in Ollama yet. Add one in Settings.</p>}
+        <div ref={menu} className="popover model-menu" role="listbox" aria-label="Models" style={{ top: pos.top, left: pos.left }}>
+          {sorted.length === 0 && <p className="agent-empty">{mem && !mem.ollamaUp ? 'Ollama isn’t running. Start it from the welcome screen, or open the Ollama app.' : 'No models in Ollama yet. Add one in Settings.'}</p>}
           {sorted.map((m) => (
             <button
               key={m.name}

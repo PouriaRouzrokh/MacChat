@@ -47,8 +47,8 @@ npm run build && npm start
 npm run dist       # "Mac Chat.app" in dist.noindex/ (ad-hoc signed)
 ```
 
-Mac Chat starts Ollama when it opens. It asks Ollama to keep one model in memory and handle one request at a
-time, so two programs sharing Ollama can never stack models. When you quit, Mac Chat unloads its model and asks
+Mac Chat starts Ollama's server in the background when it opens (without the Ollama app's window). It asks
+Ollama to keep one model in memory and handle one request at a time, so two programs sharing Ollama can never stack models. When you quit, Mac Chat unloads its model and asks
 whether to quit Ollama too. You can set this in Settings → Memory to Ask me, Quit Ollama or Leave it running.
 Even set to Quit Ollama, it asks first if another program is using Ollama at that moment.
 

@@ -1,15 +1,17 @@
-// Starting and quitting the Ollama server itself. Mac Chat starts Ollama when it opens (with the
+// Starting and quitting the Ollama server itself. Mac Chat starts Ollama's server when it opens (with the
 // one-model safety setting) and, when it quits, offers to quit Ollama too. It never quits Ollama
 // silently while another program is using it.
 
 import { execFile, spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { promisify } from 'node:util'
 import * as ollama from './ollama'
 
 const run = promisify(execFile)
 const APP = '/Applications/Ollama.app'
-const BINS = ['/opt/homebrew/bin/ollama', '/usr/local/bin/ollama', `${APP}/Contents/Resources/ollama`]
+const BINS = [`${APP}/Contents/Resources/ollama`, '/opt/homebrew/bin/ollama', '/usr/local/bin/ollama']
 
 /** Path of the ollama command-line tool, or undefined if Ollama isn't installed. */
 export function ollamaBinary(): string | undefined {
@@ -32,19 +34,26 @@ async function setSafeEnv(): Promise<void> {
 }
 
 /**
- * Start Ollama if it isn't answering. With `safe`, the one-model settings are set first. A server that is
- * already running is left as it is ('already'); use restartSafely() to apply the settings to it.
+ * Start Ollama's server if it isn't answering. It runs `ollama serve` directly, in the background: opening
+ * the Ollama app instead would show its window every time. With `safe`, the one-model settings are passed
+ * to the server (and set for the login session, so the Ollama app uses them too if it starts it later).
+ * A server that is already running is left as it is ('already'); restartSafely() applies the settings to it.
+ * Its output goes to ~/.ollama/logs/server.log, where the Ollama app keeps its own.
  */
 export async function ensureRunning(safe: boolean): Promise<'already' | 'started' | 'failed'> {
   if (await ollama.isUp()) return 'already'
   if (safe) await setSafeEnv()
-  if (existsSync(APP)) {
-    await run('/usr/bin/open', ['-g', '-a', APP]).catch(() => undefined)
-  } else {
-    const bin = ollamaBinary()
-    if (!bin) return 'failed'
-    const child = spawn(bin, ['serve'], { detached: true, stdio: 'ignore', env: { ...process.env, ...(safe ? SAFE_ENV : {}) } })
+  const bin = ollamaBinary()
+  if (!bin) return 'failed'
+  const logs = join(homedir(), '.ollama', 'logs')
+  mkdirSync(logs, { recursive: true })
+  const out = openSync(join(logs, 'server.log'), 'a')
+  try {
+    const child = spawn(bin, ['serve'], { detached: true, stdio: ['ignore', out, out], env: { ...process.env, ...(safe ? SAFE_ENV : {}) } })
+    child.on('error', () => undefined)
     child.unref()
+  } finally {
+    closeSync(out)
   }
   return (await waitUp(true, 25000)) ? 'started' : 'failed'
 }

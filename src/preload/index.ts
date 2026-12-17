@@ -66,7 +66,8 @@ const api = {
   },
   memory: { status: () => invoke<MemoryStatus>('memory:status') },
   ollama: {
-    restartSafely: () => invoke<{ ok: boolean; message: string }>('ollama:restartSafely')
+    restartSafely: () => invoke<{ ok: boolean; message: string }>('ollama:restartSafely'),
+    start: () => invoke<'already' | 'started' | 'failed'>('ollama:start')
   },
   app: {
     info: () => invoke<{ dataPath: string }>('app:info'),

@@ -79,6 +79,11 @@
   .app[data-sidebar='closed'] {
     grid-template-columns: 0 minmax(0, 1fr) 0;
   }
+  .app[data-sidebar='closed'] .sidebar {
+    visibility: hidden;
+    border-right-width: 0;
+    transition: visibility 0s 220ms;
+  }
   .app[data-pane='open'] {
     grid-template-columns: var(--sidebar-w) minmax(var(--chat-min), 1fr) var(--pane-w);
   }
@@ -341,6 +346,10 @@
     white-space: nowrap;
   }
   .memory-chip .label span {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-variant-numeric: tabular-nums;
   }
 
@@ -385,6 +394,8 @@
     display: flex;
     align-items: center;
     gap: var(--s-1);
+    min-width: 0;
+    margin-left: auto;
   }
   .banner {
     flex: none;
@@ -422,6 +433,7 @@
     align-items: center;
     gap: 7px;
     height: 30px;
+    min-width: 0;
     max-width: 340px;
     padding: 0 8px 0 10px;
     border: 1px solid var(--line-strong);
@@ -477,6 +489,12 @@
   .top-btn[aria-pressed='true'] svg {
     color: var(--accent);
   }
+  /* A narrow chat column (the browser expanded) keeps the model menu whole rather than a one-letter title. */
+  @container main (width < 520px) {
+    .chat-name {
+      display: none;
+    }
+  }
   @container main (width < 600px) {
     .top-btn {
       padding: 0 7px;
@@ -502,7 +520,7 @@
     box-shadow: var(--shadow-pop);
   }
   .model-menu {
-    width: 400px;
+    width: min(400px, calc(100vw - 16px));
     max-height: min(520px, 70vh);
     overflow-y: auto;
   }
@@ -771,10 +789,18 @@
   }
   .agent-card .state {
     display: flex;
-    gap: var(--s-3);
+    flex-wrap: wrap;
+    gap: 0 var(--s-3);
     align-items: center;
+    min-width: 0;
     color: var(--ink-2);
     font-variant-numeric: tabular-nums;
+  }
+  .agent-card .state span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .agent-card .summary {
     grid-column: 2;
@@ -1397,14 +1423,6 @@
     flex-direction: column;
     padding-top: var(--s-2);
   }
-  .steps-empty {
-    margin: var(--s-5) auto 0;
-    max-width: 26rem;
-    padding: 0 var(--s-4);
-    color: var(--ink-3);
-    text-align: center;
-    line-height: 1.5;
-  }
   .steps-head,
   .review-bar {
     flex: none;
@@ -1416,6 +1434,12 @@
   }
   .steps-label {
     font-weight: 600;
+  }
+  .steps-head .btn {
+    margin-left: auto;
+  }
+  .steps-bar {
+    height: 36px;
   }
   .steps-count {
     color: var(--ink-3);

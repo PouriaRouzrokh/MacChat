@@ -5,6 +5,7 @@
 // its short step history. Going round in circles gets a nudge, and later a check-in with the user.
 
 import { randomUUID } from 'node:crypto'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { isActiveStatus, isWorkingStatus, type AgentStep, type Chat, type Message } from '../../shared/types'
 import { ensureModel, keepAlive } from '../models'
 import * as ollama from '../ollama'
@@ -160,6 +161,8 @@ export class AgentRunner {
     let saidLast = false
     let saysInARow = 0
     this.run.status = 'running'
+    // The page re-lays out at the agent's width; let that finish before the first screenshot.
+    if (this.browser.setAgentWorking(true)) await sleep(400)
     await this.commit()
 
     try {
@@ -282,7 +285,8 @@ export class AgentRunner {
               const f = toFraction(p, cap.width, cap.height)
               await this.browser.click(f.x, f.y)
               step.click = f
-              step.desc = action.target ? `Clicked ${String(action.target)}` : `Clicked at ${Math.round(f.x * 100)}% across, ${Math.round(f.y * 100)}% down`
+              const target = String(action.target ?? '').replace(/^\s*click(ed|ing)?\s+(on\s+)?/i, '').trim()
+              step.desc = target ? `Clicked ${target}` : `Clicked at ${Math.round(f.x * 100)}% across, ${Math.round(f.y * 100)}% down`
               const field = await this.browser.focusedField()
               if (field !== null) hint = ` A text field now has focus${field ? ` and holds “${field}”` : ''}: type into it next (typing replaces what it holds).`
               break
@@ -394,6 +398,7 @@ export class AgentRunner {
   }
 
   private finish(status: 'done' | 'failed' | 'stopped', summary: string): void {
+    this.browser.setAgentWorking(false)
     this.run.status = status
     this.run.summary = summary
     this.run.question = undefined

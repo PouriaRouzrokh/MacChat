@@ -2,6 +2,7 @@ import { fitPage } from '@shared/page'
 import { isActiveStatus, isWorkingStatus, type AgentRun, type BrowserCommand, type BrowserState } from '@shared/types'
 import { ArrowLeft, ArrowRight, Ellipsis, Globe, Maximize2, Minimize2, PanelRightClose, RotateCw, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { api, chatFileUrl } from '../lib'
 
 interface Props {
@@ -27,6 +28,7 @@ const BOX_MARGIN = 12
 const BOX_PAD = 8
 const BOX_BORDER = 1
 const STEPS_MIN = 128
+const STEPS_BAR = 36
 
 /** What the address bar shows when you're not editing it. */
 function displayUrl(url: string): string {
@@ -39,6 +41,7 @@ export function BrowserPane({ chatId, state, run, still, covered, expanded, addr
   const [address, setAddress] = useState('')
   const [editing, setEditing] = useState(false)
   const [selected, setSelected] = useState<number | null>(null)
+  const [stepsHidden, setStepsHidden] = useState(false)
   const [ratio, setRatio] = useState(1.6)
   const [stage, setStage] = useState({ x: 0, y: 0, width: 0, height: 0 })
   const stageRef = useRef<HTMLDivElement>(null)
@@ -46,8 +49,12 @@ export function BrowserPane({ chatId, state, run, still, covered, expanded, addr
   const input = useRef<HTMLInputElement>(null)
   const log = useRef<HTMLOListElement>(null)
   const running = !!run && isWorkingStatus(run.status)
+  const active = !!run && isActiveStatus(run.status)
   const steps = run?.steps ?? []
   const step = selected !== null ? steps.find((s) => s.n === selected) : undefined
+  // Browsing yourself, the page fills the pane like any browser. While a task is under way (or you review its
+  // steps), the page takes the desktop shape the agent works best with and the steps run underneath.
+  const watching = active || !!step || (steps.length > 0 && !stepsHidden)
   const live = state.open && !covered && !step
   const showStill = state.open && covered && !step
   const command = (cmd: BrowserCommand) => void api().browser.command(chatId, cmd)
@@ -63,12 +70,18 @@ export function BrowserPane({ chatId, state, run, still, covered, expanded, addr
   }, [addressFocus, state.open])
 
   useEffect(() => setSelected(null), [chatId, steps.length === 0])
+  useEffect(() => setStepsHidden(false), [chatId])
+  useEffect(() => {
+    if (active) setStepsHidden(false)
+  }, [active])
 
-  // Follow the newest step in the log unless the user scrolled up to read.
+  // Follow the newest step in the log unless the user scrolled up to read. Where the reader is gets noted on
+  // scroll, before a new (possibly tall) row lands.
+  const following = useRef(true)
   useEffect(() => {
     const el = log.current
-    if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 60) el.scrollTop = el.scrollHeight
-  }, [steps.length])
+    if (el && following.current) el.scrollTop = el.scrollHeight
+  }, [steps.length, watching])
 
   // The page is fitted into the stage, above the room kept for the steps (see fitPage). Its position counts
   // too: a tab strip appearing, or a wider window, moves the stage without resizing the page.
@@ -89,10 +102,8 @@ export function BrowserPane({ chatId, state, run, still, covered, expanded, addr
     }
   }, [])
   const chrome = 2 * (BOX_PAD + BOX_BORDER)
-  const fit = fitPage({
-    width: stage.width - 2 * BOX_MARGIN - chrome,
-    height: stage.height - chrome - (steps.length ? STEPS_MIN : 0)
-  })
+  const area = { width: stage.width - 2 * BOX_MARGIN - chrome, height: stage.height - chrome - (watching ? STEPS_MIN : steps.length ? STEPS_BAR : 0) }
+  const fit = watching ? fitPage(area) : { x: 0, y: 0, width: Math.max(0, Math.round(area.width)), height: Math.max(0, Math.round(area.height)) }
 
   // Keep the live page exactly over the fitted page box. Covered by a dialog, the pane shows stills of it
   // instead; reviewing a step or with the browser closed, the page is just taken off screen.
@@ -180,9 +191,13 @@ export function BrowserPane({ chatId, state, run, still, covered, expanded, addr
                 placeholder="Type an address or search"
                 aria-label="Address"
                 onFocus={(e) => {
-                  setEditing(true)
-                  setAddress(tab?.url && tab.url !== 'about:blank' ? tab.url : '')
-                  requestAnimationFrame(() => e.target.select())
+                  // Swap in the full address and select it before anything can be typed, so typing or pasting
+                  // right after focusing replaces the address instead of adding to it.
+                  flushSync(() => {
+                    setEditing(true)
+                    setAddress(tab?.url && tab.url !== 'about:blank' ? tab.url : '')
+                  })
+                  e.target.select()
                 }}
                 onBlur={() => setEditing(false)}
                 onChange={(e) => setAddress(e.target.value)}
@@ -264,8 +279,16 @@ export function BrowserPane({ chatId, state, run, still, covered, expanded, addr
           </div>
         </div>
 
-        {steps.length === 0 && state.open && <p className="steps-empty">When the agent works on this page, each step it takes appears here, with its reasons.</p>}
-        {steps.length > 0 && (
+        {steps.length > 0 && !watching && (
+          <div className="steps-head steps-bar">
+            <span className="steps-label">Last task</span>
+            <span className="steps-count">{steps.length === 1 ? '1 step' : `${steps.length} steps`}</span>
+            <button type="button" className="btn btn-ghost" onClick={() => setStepsHidden(false)}>
+              Show steps
+            </button>
+          </div>
+        )}
+        {steps.length > 0 && watching && (
           <section className="steps" aria-label="Steps">
             {step ? (
               <div className="review-bar">
@@ -280,6 +303,11 @@ export function BrowserPane({ chatId, state, run, still, covered, expanded, addr
               <div className="steps-head">
                 <span className="steps-label">Steps</span>
                 <span className="steps-count">{steps.length}</span>
+                {!active && (
+                  <button type="button" className="btn btn-ghost" onClick={() => setStepsHidden(true)}>
+                    Hide steps
+                  </button>
+                )}
               </div>
             )}
             <ol className="strip">
@@ -299,7 +327,7 @@ export function BrowserPane({ chatId, state, run, still, covered, expanded, addr
                 </li>
               ))}
             </ol>
-            <ol className="log" ref={log}>
+            <ol className="log" ref={log} onScroll={(e) => (following.current = e.currentTarget.scrollHeight - e.currentTarget.scrollTop - e.currentTarget.clientHeight < 40)}>
               {steps.map((s) => (
                 <li key={s.n}>
                   <button type="button" className="log-row" aria-current={selected === s.n} onClick={() => setSelected(selected === s.n ? null : s.n)}>

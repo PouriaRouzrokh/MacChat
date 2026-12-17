@@ -242,9 +242,12 @@ export async function browserCommand(chatId: string, cmd: BrowserCommand): Promi
   if (!b?.alive) return
   runners.get(chatId)?.pause()
   switch (cmd.type) {
-    case 'navigate':
-      await b.navigate(cmd.address)
+    case 'navigate': {
+      const loading = b.navigate(cmd.address)
+      b.focusPage()
+      await loading
       break
+    }
     case 'back':
       b.back()
       break

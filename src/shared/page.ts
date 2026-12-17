@@ -1,7 +1,7 @@
-// The shape of the agent's page in the browser pane. The page always lays out 1280 CSS pixels wide and
-// between 16:9 and 16:10, the desktop screen shapes vision models are trained on. Live runs on 2026-12-16
-// showed why: on a square or tall screenshot Holo4's clicks landed a few percent too high, and it kept missing
-// buttons. The page is scaled to fit the pane; spare room goes to the steps under it.
+// The shape of the page while the agent works on it: between 16:9 and 16:10, the desktop screen shapes vision
+// models are trained on. Live runs on 2026-12-16 showed why: on a square or tall screenshot Holo4's clicks
+// landed a few percent too high, and it kept missing buttons. Spare room goes to the steps under the page.
+// (Browsing yourself, the page simply fills the pane; the zoom is pageZoom's, in main/agent/view.ts.)
 
 import type { Bounds } from './types'
 

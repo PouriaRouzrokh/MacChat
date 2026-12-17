@@ -1,7 +1,7 @@
 {
   "name": "macchat",
   "productName": "Mac Chat",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "A private chat app for local Ollama models, with a browser agent you can watch and take over.",
   "main": "./out/main/index.js",
   "author": "Pouria Rouzrokh",

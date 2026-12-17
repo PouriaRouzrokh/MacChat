@@ -35,6 +35,7 @@ export default function App() {
   const [activeId, setActiveId] = useState<string | null>(null)
   const [chat, setChat] = useState<Chat | null>(null)
   const [models, setModels] = useState<ModelInfo[]>([])
+  const [modelsLoaded, setModelsLoaded] = useState(false)
   const [mem, setMem] = useState<MemoryStatus | null>(null)
   const [streaming, setStreaming] = useState<Record<string, boolean>>({})
   const [loading, setLoading] = useState<{ chatId: string; model: string; sizeBytes: number } | null>(null)
@@ -66,13 +67,21 @@ export default function App() {
   activeRef.current = activeId
 
   const refreshChats = useCallback(async () => setChats(await api().chats.list()), [])
+  // The list can only come from a running Ollama. A failed fetch keeps what was there; the list is fetched
+  // again whenever Ollama comes up (Mac Chat starts it while the window is already open) and when the model
+  // menu opens.
   const refreshModels = useCallback(async () => {
     try {
       setModels(await api().models.list())
+      setModelsLoaded(true)
     } catch {
-      setModels([])
+      /* Ollama not answering yet */
     }
   }, [])
+  const ollamaUp = mem?.ollamaUp ?? false
+  useEffect(() => {
+    if (ollamaUp) void refreshModels()
+  }, [ollamaUp, refreshModels])
 
   // ---------- boot ----------
   useEffect(() => {
@@ -399,7 +408,7 @@ export default function App() {
             {chat?.private && <span className="private-note">Private</span>}
           </h1>
           <div className="topbar-actions">
-            <ModelPicker models={models} value={chat?.model ?? settings.defaultModel} mem={mem} onChange={(n) => void chooseModel(n)} onManage={() => openSettings('models')} />
+            <ModelPicker models={models} value={chat?.model ?? settings.defaultModel} mem={mem} onOpen={() => void refreshModels()} onChange={(n) => void chooseModel(n)} onManage={() => openSettings('models')} />
             <button
               type="button"
               className="top-btn"
@@ -446,7 +455,7 @@ export default function App() {
         >
           <div className="column">
             {empty ? (
-              <EmptyState models={models} mem={mem} hasModel={!!model} browserOpen={browser.open} onManage={() => openSettings('models')} />
+              <EmptyState models={models} modelsLoaded={modelsLoaded} mem={mem} hasModel={!!model} browserOpen={browser.open} onManage={() => openSettings('models')} />
             ) : (
               <div className="thread">
                 {chat!.messages.map((m, i) => (
@@ -557,14 +566,21 @@ export default function App() {
   )
 }
 
-function EmptyState({ models, mem, hasModel, browserOpen, onManage }: { models: ModelInfo[]; mem: MemoryStatus | null; hasModel: boolean; browserOpen: boolean; onManage: () => void }) {
+function EmptyState({ models, modelsLoaded, mem, hasModel, browserOpen, onManage }: { models: ModelInfo[]; modelsLoaded: boolean; mem: MemoryStatus | null; hasModel: boolean; browserOpen: boolean; onManage: () => void }) {
+  const [starting, setStarting] = useState(false)
+  const [startFailed, setStartFailed] = useState(false)
+  const start = async () => {
+    setStarting(true)
+    setStartFailed((await api().ollama.start()) === 'failed')
+    setStarting(false)
+  }
   return (
     <div className="empty">
       <h2>What should we work on?</h2>
       <ul>
         <li>
           <LockOpen />
-          <span>Pick a model at the top right. The ones marked Uncensored answer without refusing.</span>
+          <span>Pick a model from the menu at the top. The ones marked Uncensored answer without refusing.</span>
         </li>
         <li>
           <ImageIcon />
@@ -583,8 +599,16 @@ function EmptyState({ models, mem, hasModel, browserOpen, onManage }: { models: 
           <span>Everything runs on this Mac. Start a private chat with ⌘⇧N when nothing should be saved.</span>
         </li>
       </ul>
-      {mem && !mem.ollamaUp && <div className="setup">Ollama isn’t running. Open the Ollama app, and your models will appear here.</div>}
-      {mem?.ollamaUp && models.length === 0 && (
+      {mem && !mem.ollamaUp && (
+        <div className="setup">
+          {startFailed ? 'Ollama didn’t start. Is it installed in Applications?' : 'Ollama isn’t running, so your models can’t be listed.'}{' '}
+          <button type="button" className="btn" disabled={starting} onClick={() => void start()}>
+            {starting ? 'Starting Ollama…' : 'Start Ollama'}
+          </button>
+        </div>
+      )}
+      {mem?.ollamaUp && !modelsLoaded && <div className="setup">Loading your models…</div>}
+      {mem?.ollamaUp && modelsLoaded && models.length === 0 && (
         <div className="setup">
           No models in Ollama yet.{' '}
           <button type="button" className="btn" onClick={onManage}>
@@ -592,7 +616,7 @@ function EmptyState({ models, mem, hasModel, browserOpen, onManage }: { models: 
           </button>
         </div>
       )}
-      {mem?.ollamaUp && models.length > 0 && !hasModel && <div className="setup">Choose a model at the top right to begin.</div>}
+      {mem?.ollamaUp && models.length > 0 && !hasModel && <div className="setup">Choose a model from the menu at the top to begin.</div>}
     </div>
   )
 }

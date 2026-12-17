@@ -37,7 +37,10 @@ export function Composer({ model, busy, isPrivate, agentStatus, browserOpen, def
   const canThink = !!model?.capabilities.includes('thinking')
   const toAgent = !!agentStatus
 
+  // Opening a chat puts the cursor here, unless you are already typing somewhere else (the address bar).
   useEffect(() => {
+    const a = document.activeElement
+    if (a instanceof HTMLElement && a !== ta.current && (a.isContentEditable || a.matches('input, textarea'))) return
     ta.current?.focus()
   }, [focusKey])
   useEffect(() => setThinking(thinkingDefault), [thinkingDefault])
@@ -88,7 +91,7 @@ export function Composer({ model, busy, isPrivate, agentStatus, browserOpen, def
     }
     if (!t && !images.length) return
     if (!model) {
-      setError('Choose a model at the top right first.')
+      setError('Choose a model from the menu at the top first.')
       return
     }
     if (agentOn && !vision) {
