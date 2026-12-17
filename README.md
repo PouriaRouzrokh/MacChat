@@ -56,6 +56,8 @@ Even set to Quit Ollama, it asks first if another program is using Ollama at tha
 
 - `npm test` runs the unit tests (memory guard, agent prompts and reply parsing, browser geometry).
 - `npm run capture -- light` screenshots the built app with sample data. It loads no model and runs hidden.
+- `npm run tabs` checks the browser's tabs: pop-ups and new tabs open as tabs, and closing any tab (even the one
+  that opened the others) leaves the rest open and on screen. It loads no model and runs hidden.
 - `npm run live -- <model>` is a live run against a real model: a chat, then the browser opened on a local
   stand-in training page, a task, a message mid-task, a take-over and a pop-up step. It refuses to start if a
   model is already in memory.

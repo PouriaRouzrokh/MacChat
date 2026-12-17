@@ -169,9 +169,11 @@ export class AgentBrowser {
     const wc = tab.view.webContents
     const changed = () => this.onChange()
     // Pop-ups (sign-in windows) and new-tab links become tabs in the same profile, so logins carry over and
-    // the pop-up can still talk to the page that opened it.
+    // the pop-up can still talk to the page that opened it. Like a browser's tabs, they stay open when the tab
+    // that opened them closes (Electron would close them with it, and closing that one tab emptied the browser).
     wc.setWindowOpenHandler((details) => ({
       action: 'allow',
+      outlivesOpener: true,
       createWindow: (options) => {
         const guest = (options as { webContents?: WebContents }).webContents
         const view = this.newView(guest)

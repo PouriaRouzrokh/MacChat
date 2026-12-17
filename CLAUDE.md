@@ -14,6 +14,7 @@ Stack: Electron 45 + electron-vite 6 + React 19 + TypeScript, Node 22. Models ru
 - `npm run dev` starts the app with hot reload. `npm run build` builds it. `npm start` runs the built app.
 - `npm test` runs the unit tests (vitest). `npm run typecheck` checks types.
 - `npm run capture -- [light|dark]` screenshots the built app with sample data (no model, runs hidden).
+- `npm run tabs` checks opening and closing tabs and pop-ups through the UI (no model, runs hidden).
 - `npm run live -- [model]` is a live run against one real model; it refuses to start if a model is loaded.
 - `npm run long -- [model]` is a long live task (grocery list, checkout, stop before paying), scored from the page.
 - `npm run dist` packages `Mac Chat.app` (ad-hoc signed) into `dist.noindex/` (the suffix keeps Spotlight from listing a second copy).
