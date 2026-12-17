@@ -1,4 +1,4 @@
-import type { ModelInfo, SendRequest } from '@shared/types'
+import type { AgentStatus, ModelInfo, SendRequest } from '@shared/types'
 import { ArrowUp, Brain, Globe, Paperclip, Square, X } from 'lucide-react'
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from 'react'
 import { cleanError, readImage, shortName } from '../lib'
@@ -9,7 +9,9 @@ interface Props {
   model?: ModelInfo
   busy: boolean
   isPrivate: boolean
-  agentRunning: boolean
+  /** Status of a task in progress in this chat; while set, everything sent goes to the agent. */
+  agentStatus?: AgentStatus
+  browserOpen: boolean
   defaultStartUrl: string
   thinkingDefault: boolean
   onSend: (req: SendRequest) => Promise<void>
@@ -19,7 +21,7 @@ interface Props {
 
 const MAX_IMAGES = 8
 
-export function Composer({ model, busy, isPrivate, agentRunning, defaultStartUrl, thinkingDefault, onSend, onStop, focusKey }: Props) {
+export function Composer({ model, busy, isPrivate, agentStatus, browserOpen, defaultStartUrl, thinkingDefault, onSend, onStop, focusKey }: Props) {
   const [text, setText] = useState('')
   const [images, setImages] = useState<Img[]>([])
   const [agentOn, setAgentOn] = useState(false)
@@ -33,15 +35,18 @@ export function Composer({ model, busy, isPrivate, agentRunning, defaultStartUrl
 
   const vision = !!model?.capabilities.includes('vision')
   const canThink = !!model?.capabilities.includes('thinking')
+  const toAgent = !!agentStatus
 
   useEffect(() => {
     ta.current?.focus()
   }, [focusKey])
   useEffect(() => setThinking(thinkingDefault), [thinkingDefault])
+  // With the browser open, a message is a task for it by default; switch Browser off to just chat.
+  useEffect(() => setAgentOn(browserOpen), [browserOpen, focusKey])
 
   const addFiles = async (files: File[]) => {
     const imgs = files.filter((f) => f.type.startsWith('image/'))
-    if (!imgs.length) return
+    if (!imgs.length || toAgent) return
     if (!vision) {
       setError(`${shortName(model)} can’t see images. Pick a model with the Vision badge.`)
       return
@@ -69,6 +74,18 @@ export function Composer({ model, busy, isPrivate, agentRunning, defaultStartUrl
   const submit = async () => {
     if (busy) return
     const t = text.trim()
+    if (toAgent) {
+      if (!t) return
+      setText('')
+      setError(null)
+      try {
+        await onSend({ text: t, images: [] })
+      } catch (e) {
+        setError(cleanError(e))
+        setText(t)
+      }
+      return
+    }
     if (!t && !images.length) return
     if (!model) {
       setError('Choose a model at the top right first.')
@@ -86,7 +103,8 @@ export function Composer({ model, busy, isPrivate, agentRunning, defaultStartUrl
       text: t,
       images: images.map(({ mime, base64 }) => ({ mime, base64 })),
       thinking: canThink && thinking,
-      agent: agentOn ? { startUrl: startUrl.trim() || undefined, profile: isPrivate ? 'private' : profile } : undefined
+      // With the browser open, the task starts on its page; the start page field only applies to a new browser.
+      agent: agentOn ? { startUrl: (!browserOpen && startUrl.trim()) || undefined, profile: isPrivate ? 'private' : profile } : undefined
     }
     setText('')
     setImages([])
@@ -99,13 +117,25 @@ export function Composer({ model, busy, isPrivate, agentRunning, defaultStartUrl
     }
   }
 
-  const placeholder = agentOn ? 'Describe what the agent should do in the browser…' : model ? `Message ${shortName(model)}` : 'Choose a model to start'
+  const placeholder = toAgent
+    ? agentStatus === 'waiting-user'
+      ? 'Answer the agent, or press Continue…'
+      : agentStatus === 'paused'
+        ? 'Tell the agent what you did, or press Resume…'
+        : 'Message the agent. It reads this before its next step…'
+    : agentOn
+      ? browserOpen
+        ? 'What should the agent do on this page?'
+        : 'Describe what the agent should do in the browser…'
+      : model
+        ? `Message ${shortName(model)}`
+        : 'Choose a model to start'
 
   return (
     <div>
       <form
         className="composer"
-        data-agent={agentOn ? 'on' : 'off'}
+        data-agent={agentOn || toAgent ? 'on' : 'off'}
         data-drop={drop ? 'on' : 'off'}
         onSubmit={(e) => {
           e.preventDefault()
@@ -118,16 +148,22 @@ export function Composer({ model, busy, isPrivate, agentRunning, defaultStartUrl
         onDragLeave={() => setDrop(false)}
         onDrop={onDrop}
       >
-        {agentOn && (
+        {agentOn && !toAgent && (
           <div className="agent-bar">
             <Globe />
             <span>Browser task</span>
-            <input value={startUrl} onChange={(e) => setStartUrl(e.target.value)} placeholder={`Start page, or leave empty for ${defaultStartUrl.replace(/^https?:\/\//, '')}`} aria-label="Start page" />
-            {!isPrivate && (
-              <select value={profile} onChange={(e) => setProfile(e.target.value as 'shared' | 'private')} aria-label="Browser profile" title="Saved logins stay in the shared profile. A private profile forgets everything when the task ends.">
-                <option value="shared">Keep logins</option>
-                <option value="private">Forget after</option>
-              </select>
+            {browserOpen ? (
+              <span className="agent-bar-note">starts on the page that’s open</span>
+            ) : (
+              <>
+                <input value={startUrl} onChange={(e) => setStartUrl(e.target.value)} placeholder={`Start page, or leave empty for ${defaultStartUrl.replace(/^https?:\/\//, '')}`} aria-label="Start page" />
+                {!isPrivate && (
+                  <select value={profile} onChange={(e) => setProfile(e.target.value as 'shared' | 'private')} aria-label="Browser profile" title="Saved logins stay in the shared profile. A private profile forgets everything when its browser closes.">
+                    <option value="shared">Keep logins</option>
+                    <option value="private">Forget after</option>
+                  </select>
+                )}
+              </>
             )}
           </div>
         )}
@@ -161,9 +197,11 @@ export function Composer({ model, busy, isPrivate, agentRunning, defaultStartUrl
         />
         {error && <p className="composer-error" role="alert">{error}</p>}
         <div className="composer-bar">
-          <button type="button" className="tool" aria-label="Attach images" title={vision ? 'Attach images (or paste them)' : 'This model can’t see images'} disabled={!vision} onClick={() => file.current?.click()}>
-            <Paperclip />
-          </button>
+          {!toAgent && (
+            <button type="button" className="tool" aria-label="Attach images" title={vision ? 'Attach images (or paste them)' : 'This model can’t see images'} disabled={!vision} onClick={() => file.current?.click()}>
+              <Paperclip />
+            </button>
+          )}
           <input
             ref={file}
             type="file"
@@ -175,10 +213,16 @@ export function Composer({ model, busy, isPrivate, agentRunning, defaultStartUrl
               e.target.value = ''
             }}
           />
-          <button type="button" className="tool" aria-pressed={agentOn} disabled={agentRunning && !agentOn} onClick={() => setAgentOn((v) => !v)} title="Hand this message to the browser agent">
-            <Globe /> Browser
-          </button>
-          {canThink && !agentOn && (
+          {toAgent ? (
+            <span className="tool-note">
+              <Globe /> To the agent
+            </span>
+          ) : (
+            <button type="button" className="tool" aria-pressed={agentOn} onClick={() => setAgentOn((v) => !v)} title="Hand this message to the browser agent">
+              <Globe /> Browser
+            </button>
+          )}
+          {canThink && !agentOn && !toAgent && (
             <button type="button" className="tool" aria-pressed={thinking} onClick={() => setThinking((v) => !v)} title="Let the model think before answering (slower)">
               <Brain /> Think
             </button>
@@ -189,7 +233,7 @@ export function Composer({ model, busy, isPrivate, agentRunning, defaultStartUrl
               <Square fill="currentColor" />
             </button>
           ) : (
-            <button type="submit" className="send" aria-label="Send" title="Send (Return)" disabled={!text.trim() && !images.length}>
+            <button type="submit" className="send" aria-label={toAgent ? 'Send to the agent' : 'Send'} title="Send (Return)" disabled={!text.trim() && !images.length}>
               <ArrowUp />
             </button>
           )}

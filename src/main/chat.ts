@@ -1,7 +1,9 @@
-// Conversations: sending messages, streaming answers, regenerating, and starting browser-agent tasks.
+// Conversations: sending messages, streaming answers, regenerating, the agent's browser for each chat, and
+// browser tasks. While a task runs, whatever the user sends in that chat goes to the agent.
 
 import { randomUUID } from 'node:crypto'
-import type { Chat, ChatEvent, Message, SendRequest } from '../shared/types'
+import type { BrowserWindow, Rectangle } from 'electron'
+import { CLOSED_BROWSER, isActiveStatus, type BrowserCommand, type BrowserState, type Chat, type ChatEvent, type Message, type SendRequest } from '../shared/types'
 import { AgentBrowser } from './agent/browser'
 import { AgentRunner } from './agent/loop'
 import { ensureModel, keepAlive, listModels, LoadBlocked } from './models'
@@ -12,11 +14,21 @@ import * as store from './store'
 type Emit = (e: ChatEvent) => void
 
 const streams = new Map<string, AbortController>()
-const agents = new Map<string, { browser: AgentBrowser; runner: AgentRunner }>()
+const browsers = new Map<string, AgentBrowser>()
+const runners = new Map<string, AgentRunner>()
 let emit: Emit = () => undefined
+let mainWindow: BrowserWindow | null = null
+let placedChat: string | null = null
+/** Test mode never puts a native view on screen: the pane shows stills, which screenshots can see. */
+let stillsOnly = false
 
 export function setEmitter(fn: Emit): void {
   emit = fn
+}
+
+export function setWindow(win: BrowserWindow, opts: { stillsOnly?: boolean } = {}): void {
+  mainWindow = win
+  stillsOnly = !!opts.stillsOnly
 }
 
 const pushChat = (chat: Chat) => emit({ chatId: chat.id, type: 'chat-updated', chat })
@@ -43,7 +55,8 @@ async function history(chat: Chat): Promise<ollama.OllamaChatMessage[]> {
       const images = m.images?.length ? await Promise.all(m.images.map((r) => store.readFileBase64(chat.id, r))) : undefined
       out.push({ role: 'user', content: m.content, images })
     } else if (m.role === 'assistant') {
-      if (m.agent) out.push({ role: 'assistant', content: `[Browser task: ${m.agent.task}] ${m.agent.summary ?? m.content}` })
+      // Newer runs post their result as a separate message; older ones kept it on the task card.
+      if (m.agent) out.push({ role: 'assistant', content: `[Browser task: ${m.agent.task}]${m.agent.resultId ? '' : ` ${m.agent.summary ?? m.content}`}` })
       else if (!m.error && m.content) out.push({ role: 'assistant', content: m.content })
     }
   }
@@ -68,6 +81,9 @@ async function prepare(chat: Chat, model: string): Promise<number | null> {
 export async function send(chatId: string, req: SendRequest): Promise<void> {
   const chat = await store.getChat(chatId)
   if (!chat) throw new Error('That chat no longer exists.')
+  // While a task runs in this chat, whatever is sent goes to the agent.
+  const runner = runners.get(chatId)
+  if (runner?.active) return messageAgent(chat, runner, req.text)
   const model = chat.model ?? getSettings().defaultModel
   if (!model) throw new Error('Pick a model first.')
   chat.model = model
@@ -148,53 +164,242 @@ async function generate(chat: Chat, model: string, thinking: boolean, caps?: str
   }
 }
 
+/**
+ * A chat as the UI should see it: a task still marked as running from before Mac Chat last quit is shown as
+ * stopped, so the composer doesn't try to message an agent that no longer exists.
+ */
+export async function openChat(chatId: string): Promise<Chat | null> {
+  const chat = await store.getChat(chatId)
+  if (!chat || runners.get(chatId)?.active) return chat
+  let changed = false
+  for (const m of chat.messages) {
+    if (m.agent && isActiveStatus(m.agent.status)) {
+      m.agent.status = 'stopped'
+      m.agent.question = undefined
+      m.agent.summary ??= 'Stopped when Mac Chat quit.'
+      changed = true
+    }
+  }
+  if (changed) await store.saveChat(chat)
+  return chat
+}
+
+// ---------- the agent's browser ----------
+
+const emitBrowser = (chatId: string) => emit({ chatId, type: 'browser-state', state: browserState(chatId) })
+
+export function browserState(chatId: string): BrowserState {
+  return browsers.get(chatId)?.state() ?? CLOSED_BROWSER
+}
+
+/**
+ * The chat's browser, opened if needed (fresh: true). A fresh browser goes to `address`, or the start page;
+ * an open one stays where it is unless an address is given. A private chat always gets a private profile.
+ */
+function browserFor(chat: Chat, profile: 'shared' | 'private' = 'shared'): { browser: AgentBrowser; fresh: boolean } {
+  const open = browsers.get(chat.id)
+  if (open?.alive) return { browser: open, fresh: false }
+  const b = new AgentBrowser(chat.private ? 'private' : profile, chat.id)
+  let loaded: NodeJS.Timeout | undefined
+  b.onChange = () => {
+    if (!b.alive && browsers.get(chat.id) === b) {
+      browsers.delete(chat.id)
+      runners.get(chat.id)?.stop()
+      if (placedChat === chat.id) placedChat = null
+      if (stills?.chatId === chat.id) showStills(null)
+    }
+    emitBrowser(chat.id)
+    // Showing stills: refresh soon after a page changes, not only on the timer.
+    if (stills?.chatId === chat.id) {
+      clearTimeout(loaded)
+      loaded = setTimeout(() => void sendStill(chat.id), 300)
+    }
+  }
+  b.onUserInput = () => runners.get(chat.id)?.pause()
+  b.onTabEvent = (note) => runners.get(chat.id)?.noteTab(note)
+  browsers.set(chat.id, b)
+  return { browser: b, fresh: true }
+}
+
+/** Open what the user or a new task asked for: a fresh browser goes to the start page unless given an address. */
+function goTo(b: AgentBrowser, fresh: boolean, address?: string): Promise<void> {
+  if (!address && !fresh) return Promise.resolve()
+  return b.navigate(address || getSettings().agent.startUrl).catch(() => undefined)
+}
+
+export async function openBrowser(chatId: string, opts: { address?: string; profile?: 'shared' | 'private' } = {}): Promise<BrowserState> {
+  const chat = await store.getChat(chatId)
+  if (!chat) throw new Error('That chat no longer exists.')
+  const { browser, fresh } = browserFor(chat, opts.profile)
+  void goTo(browser, fresh, opts.address)
+  emitBrowser(chatId)
+  return browser.state()
+}
+
+/** What the user does in the browser pane. Doing anything while a task runs counts as taking over. */
+export async function browserCommand(chatId: string, cmd: BrowserCommand): Promise<void> {
+  const b = browsers.get(chatId)
+  if (!b?.alive) return
+  runners.get(chatId)?.pause()
+  switch (cmd.type) {
+    case 'navigate':
+      await b.navigate(cmd.address)
+      break
+    case 'back':
+      b.back()
+      break
+    case 'forward':
+      b.forward()
+      break
+    case 'reload':
+      b.reload()
+      break
+    case 'stop':
+      b.stopLoading()
+      break
+    case 'activate-tab':
+      b.activateTab(cmd.id)
+      break
+    case 'close-tab':
+      b.closeTab(cmd.id)
+      break
+  }
+}
+
+// While a dialog covers the pane, the pane shows stills of the page instead, refreshed every few seconds.
+let stills: { chatId: string; timer: NodeJS.Timeout } | null = null
+const STILL_EVERY_MS = 2000
+
+async function sendStill(chatId: string): Promise<void> {
+  try {
+    const b = browsers.get(chatId)
+    if (b?.alive) emit({ chatId, type: 'browser-frame', dataUrl: await b.still() })
+  } catch {
+    /* closing */
+  }
+}
+
+/** Start (or stop, with null) the stills for one chat. Returns whether they were already running for it. */
+function showStills(chatId: string | null): boolean {
+  if (stills && stills.chatId === chatId) return true
+  if (stills) clearInterval(stills.timer)
+  stills = chatId ? { chatId, timer: setInterval(() => void sendStill(chatId), STILL_EVERY_MS) } : null
+  return false
+}
+
+// The newest wanted placement; older ones still waiting are dropped (a divider drag sends dozens).
+let wanted: { chatId: string | null; bounds: Rectangle | null } | null = null
+let placing: Promise<void> | null = null
+
+/**
+ * Put a chat's live page over the browser pane at `bounds` (CSS pixels of the Mac Chat window), or take it
+ * off screen: (chatId, null) while a dialog covers the pane, so the pane shows stills; (null, null) when the
+ * pane shows something else or goes away. Only one chat's page is on screen at a time.
+ */
+export function placeBrowser(chatId: string | null, bounds: Rectangle | null): Promise<void> {
+  wanted = { chatId, bounds }
+  placing ??= (async () => {
+    while (wanted) {
+      const w = wanted
+      wanted = null
+      await place(w.chatId, w.bounds).catch(() => undefined)
+    }
+    placing = null
+  })()
+  return placing
+}
+
+async function place(chatId: string | null, bounds: Rectangle | null): Promise<void> {
+  const b = chatId ? browsers.get(chatId) : undefined
+  const asStills = !!b?.alive && (!bounds || stillsOnly || !mainWindow || mainWindow.isDestroyed())
+  const already = showStills(asStills ? chatId : null)
+  const resized = asStills && !!bounds && b!.resize(bounds.width, bounds.height)
+  let stillSent = false
+  if (placedChat && (placedChat !== chatId || asStills)) {
+    const prevId = placedChat
+    placedChat = null
+    if (prevId === chatId) {
+      // Still first, so the pane never flashes empty while the live page leaves.
+      await sendStill(prevId)
+      stillSent = true
+    }
+    browsers.get(prevId)?.unplace()
+  }
+  if (asStills && !stillSent && (!already || resized)) await sendStill(chatId!)
+  if (!b?.alive || asStills || !bounds || !mainWindow) return
+  // The renderer measures in CSS pixels; the window may be zoomed (View > Zoom In).
+  const z = mainWindow.webContents.getZoomFactor()
+  b.place(mainWindow, { x: bounds.x * z, y: bounds.y * z, width: bounds.width * z, height: bounds.height * z })
+  placedChat = chatId
+}
+
+export async function closeBrowser(chatId: string): Promise<void> {
+  runners.get(chatId)?.stop()
+  const b = browsers.get(chatId)
+  browsers.delete(chatId)
+  if (placedChat === chatId) placedChat = null
+  if (stills?.chatId === chatId) showStills(null)
+  await b?.close()
+  emitBrowser(chatId)
+}
+
+// ---------- browser tasks ----------
+
 async function startAgent(chat: Chat, model: string, req: SendRequest): Promise<void> {
   const ctx = await prepare(chat, model)
   if (ctx === null) return
-  const s = getSettings()
-  const profile = chat.private ? 'private' : (req.agent?.profile ?? 'shared')
-  const existing = agents.get(chat.id)
-  if (existing?.runner.active) throw new Error('A browser task is already running in this chat. Stop it first.')
-
-  const startUrl = req.agent?.startUrl?.trim() || ''
-  const reuse = existing?.browser.alive && existing.browser.profile === profile
-  const browser = reuse ? existing!.browser : new AgentBrowser(profile, chat.id, chat.title, s.agent.showWindowOnStart)
-  if (existing && !reuse) await existing.browser.close()
-
+  const { browser, fresh } = browserFor(chat, req.agent?.profile)
+  const startUrl = req.agent?.startUrl?.trim()
   const msg: Message = {
     id: randomUUID(),
     role: 'assistant',
     content: '',
     model,
     createdAt: Date.now(),
-    agent: { task: req.text, status: 'starting', steps: [], startUrl: startUrl || (reuse ? browser.url() : s.agent.startUrl), profile }
+    agent: { task: req.text, status: 'starting', steps: [], startUrl: startUrl || (fresh ? getSettings().agent.startUrl : browser.url()), profile: browser.profile }
   }
+  // Registered before the task is saved or its first page loads: messages sent meanwhile reach it, and a
+  // chat opened meanwhile isn't mistaken for one left over from before a quit (see openChat).
+  const runner = new AgentRunner({ save: (c) => store.saveChat(c), emitChat: (c) => pushChat(c) }, chat, msg, model, ctx, browser)
+  runners.set(chat.id, runner)
   chat.messages.push(msg)
   await saveAndPush(chat)
-  if (startUrl || !reuse) await browser.navigate(startUrl || s.agent.startUrl)
-
-  const runner = new AgentRunner(
-    {
-      save: (c) => store.saveChat(c),
-      emitChat: (c) => pushChat(c),
-      emitFrame: (chatId, messageId, dataUrl, width, height) => emit({ chatId, type: 'agent-frame', messageId, dataUrl, width, height })
-    },
-    chat,
-    msg,
-    model,
-    ctx,
-    browser
-  )
-  agents.set(chat.id, { browser, runner })
+  emitBrowser(chat.id)
+  // A task starts on the page that is open, unless the composer named a start page.
+  await goTo(browser, fresh, startUrl)
   void runner.start()
+}
+
+/** A message for the running agent: shown in the thread, read before its next step (or the answer it awaits). */
+async function messageAgent(chat: Chat, runner: AgentRunner, text: string): Promise<void> {
+  const t = text.trim()
+  if (t) {
+    chat.messages.push({ id: randomUUID(), role: 'user', content: t, createdAt: Date.now(), agentId: runner.taskId })
+    await saveAndPush(chat)
+  }
+  runner.tell(t)
+}
+
+export function agentControl(chatId: string, cmd: 'pause' | 'resume' | 'stop'): void {
+  const r = runners.get(chatId)
+  if (!r) return
+  if (cmd === 'pause') r.pause()
+  if (cmd === 'resume') r.resume()
+  if (cmd === 'stop') r.stop()
 }
 
 export async function stop(chatId: string): Promise<void> {
   streams.get(chatId)?.abort()
-  agents.get(chatId)?.runner.stop()
+  runners.get(chatId)?.stop()
+}
+
+/** Editing or regenerating would cut into a running task's thread. */
+function refuseDuringTask(chatId: string): void {
+  if (runners.get(chatId)?.active) throw new Error('Stop the browser task first.')
 }
 
 export async function regenerate(chatId: string, thinking?: boolean): Promise<void> {
+  refuseDuringTask(chatId)
   const chat = await store.getChat(chatId)
   if (!chat?.model) return
   while (chat.messages.length && chat.messages[chat.messages.length - 1].role === 'assistant') chat.messages.pop()
@@ -204,6 +409,7 @@ export async function regenerate(chatId: string, thinking?: boolean): Promise<vo
 }
 
 export async function editAndResend(chatId: string, messageId: string, text: string, thinking?: boolean): Promise<void> {
+  refuseDuringTask(chatId)
   const chat = await store.getChat(chatId)
   if (!chat?.model) return
   const i = chat.messages.findIndex((m) => m.id === messageId && m.role === 'user')
@@ -215,39 +421,17 @@ export async function editAndResend(chatId: string, messageId: string, text: str
   await generate(chat, chat.model, thinking ?? getSettings().thinking)
 }
 
-export function agentControl(chatId: string, cmd: 'pause' | 'resume' | 'stop' | 'show' | 'hide' | 'close', note?: string): void {
-  const a = agents.get(chatId)
-  if (!a) return
-  if (cmd === 'pause') a.runner.pause()
-  if (cmd === 'resume') a.runner.resume(note)
-  if (cmd === 'stop') a.runner.stop()
-  if (cmd === 'show') a.browser.show()
-  if (cmd === 'hide') a.browser.hide()
-  if (cmd === 'close') {
-    a.runner.stop()
-    void a.browser.close()
-    agents.delete(chatId)
-  }
-}
-
-export function agentBrowserState(chatId: string): { open: boolean; visible: boolean } {
-  const a = agents.get(chatId)
-  return { open: !!a?.browser.alive, visible: !!a?.browser.visible }
-}
-
 export async function deleteChat(chatId: string): Promise<void> {
-  agentControl(chatId, 'close')
   streams.get(chatId)?.abort()
+  await closeBrowser(chatId)
+  runners.delete(chatId)
   await store.deleteChat(chatId)
 }
 
 export async function shutdown(): Promise<void> {
   for (const ac of streams.values()) ac.abort()
-  await Promise.allSettled(
-    [...agents.values()].map(async (a) => {
-      a.runner.stop()
-      await a.browser.close()
-    })
-  )
-  agents.clear()
+  for (const r of runners.values()) r.stop()
+  await Promise.allSettled([...browsers.values()].map((b) => b.close()))
+  browsers.clear()
+  runners.clear()
 }

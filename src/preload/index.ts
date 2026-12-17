@@ -1,5 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
+  Bounds,
+  BrowserCommand,
+  BrowserState,
   Chat,
   ChatEvent,
   ChatSummary,
@@ -40,10 +43,15 @@ const api = {
     edit: (id: string, messageId: string, text: string, thinking?: boolean) => invoke<void>('chat:edit', id, messageId, text, thinking)
   },
   agent: {
-    control: (id: string, cmd: 'pause' | 'resume' | 'stop' | 'show' | 'hide' | 'close', note?: string) =>
-      invoke<void>('agent:control', id, cmd, note),
-    state: (id: string) => invoke<{ open: boolean; visible: boolean }>('agent:state', id),
+    control: (id: string, cmd: 'pause' | 'resume' | 'stop') => invoke<void>('agent:control', id, cmd),
     clearProfile: () => invoke<void>('agent:clearProfile')
+  },
+  browser: {
+    open: (id: string, opts: { address?: string; profile?: 'shared' | 'private' } = {}) => invoke<BrowserState>('browser:open', id, opts),
+    command: (id: string, cmd: BrowserCommand) => invoke<void>('browser:command', id, cmd),
+    place: (id: string | null, bounds: Bounds | null) => invoke<void>('browser:place', id, bounds),
+    close: (id: string) => invoke<void>('browser:close', id),
+    state: (id: string) => invoke<BrowserState>('browser:state', id)
   },
   models: {
     list: () => invoke<ModelInfo[]>('models:list'),

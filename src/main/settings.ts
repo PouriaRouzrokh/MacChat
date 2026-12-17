@@ -11,7 +11,7 @@ const DEFAULTS: Settings = {
   contextLength: 16384,
   thinking: false,
   theme: 'system',
-  agent: { maxSteps: 40, askBeforePurchases: true, showWindowOnStart: false, startUrl: DEFAULT_START_URL },
+  agent: { askBeforePurchases: true, startUrl: DEFAULT_START_URL },
   ollama: { startWithApp: true, safeSettings: true, onQuit: 'ask' },
   modelFlags: {}
 }
@@ -30,7 +30,7 @@ export function getSettings(): Settings {
   current = {
     ...DEFAULTS,
     ...saved,
-    agent: { ...DEFAULTS.agent, ...(saved.agent ?? {}) },
+    agent: { askBeforePurchases: saved.agent?.askBeforePurchases ?? DEFAULTS.agent.askBeforePurchases, startUrl: saved.agent?.startUrl || DEFAULTS.agent.startUrl },
     ollama: { ...DEFAULTS.ollama, ...(saved.ollama ?? {}) },
     modelFlags: saved.modelFlags ?? {}
   }
@@ -52,8 +52,12 @@ export async function updateSettings(patch: Partial<Settings>): Promise<Settings
   return current
 }
 
+/** What the app calls the user in prompts: their name, or "the user" if they haven't set one. */
+export function userLabel(s: Settings): string {
+  return s.userName.trim() || 'the user'
+}
+
 /** The system prompt with the user's name filled in. */
 export function renderSystemPrompt(s: Settings): string {
-  const name = s.userName.trim() || 'the user'
-  return s.systemPrompt.replaceAll('{{name}}', name)
+  return s.systemPrompt.replaceAll('{{name}}', userLabel(s))
 }

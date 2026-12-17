@@ -1,7 +1,8 @@
 # Mac Chat
 
-A private Mac chat app for local Ollama models (censored and uncensored), with a browser agent that works in
-its own windows, which the user can watch and take over (for example, to log in). Personal tool first.
+A private Mac chat app for local Ollama models (censored and uncensored), with a browser built into the window
+and an agent that works it. The user can browse first, hand over a task on the open page, chat with the agent
+while it works, and take over (for example, to log in). Personal tool first.
 The repo is public on GitHub (PouriaRouzrokh/MacChat) and may become a web product later.
 
 ## Where work happens
@@ -14,6 +15,7 @@ Stack: Electron 45 + electron-vite 6 + React 19 + TypeScript, Node 22. Models ru
 - `npm test` runs the unit tests (vitest). `npm run typecheck` checks types.
 - `npm run capture -- [light|dark]` screenshots the built app with sample data (no model, runs hidden).
 - `npm run live -- [model]` is a live run against one real model; it refuses to start if a model is loaded.
+- `npm run long -- [model]` is a long live task (grocery list, checkout, stop before paying), scored from the page.
 - `npm run dist` packages `Mac Chat.app` (ad-hoc signed) into `dist/`.
 
 ## Hard safety rules (memory)
@@ -36,7 +38,8 @@ in `~/Library/Application Support/Mac Chat/`, never in the tree. Test fixtures u
 
 - `src/main/`: Electron main process.
   - `index.ts`: window, IPC, menu, the `mcfile://` protocol for chat images, the quit flow.
-  - `chat.ts`: conversations, streaming, regenerate and edit, starting agent tasks.
+  - `chat.ts`: conversations, streaming, regenerate and edit; each chat's browser (open, place over the
+    pane, commands, close); browser tasks and messages to a running agent.
   - `ollama.ts`: Ollama HTTP client.
   - `ollamaApp.ts`: starting and quitting the Ollama server, its one-model safety settings, who else uses it.
   - `memory.ts`: the memory guard.
@@ -44,9 +47,13 @@ in `~/Library/Application Support/Mac Chat/`, never in the tree. Test fixtures u
   - `store.ts`: chats on disk, real deletion, private chats in memory.
   - `settings.ts`: settings on disk and the system prompt.
   - `hf.ts`: adding models from the Ollama library or a Hugging Face GGUF repo.
-  - `agent/browser.ts`: isolated Chromium windows, screenshots, DevTools input.
-  - `agent/loop.ts`: the step loop with pause, take-over and stop.
-  - `agent/prompt.ts`: agent instructions and reply parsing.
+  - `agent/browser.ts`: the agent's tabbed browser. Tabs are `WebContentsView`s placed over the pane, or
+    parked in a hidden holder window at the same size. DevTools screenshots and input, pop-ups as tabs,
+    telling the user's clicks from the agent's.
+  - `agent/view.ts`: pure geometry for it: page zoom, screenshot clip, click mapping, address bar input.
+  - `agent/loop.ts`: the step loop. No step limit; user messages and the agent's own notes stay in every
+    prompt; pause, take-over, stop; loop detection by repeated screens.
+  - `agent/prompt.ts`: agent instructions, the per-step prompt, reply parsing.
 - `src/preload/`: the typed bridge (`window.mac`).
 - `src/renderer/`: the React UI.
 - `src/shared/`: types shared across processes.
@@ -63,10 +70,14 @@ Operate surface: a tool the user lives in daily. Familiar Mac layout first, char
   viewbox-cyan accent for primary actions, selection and the agent's active state. Amber is used only for
   "waiting for you". The system font (SF Pro) carries all UI. SF Mono is reserved for code. Tabular numerals
   are used for times and memory.
-- **Story:** pick a model (badges show vision and uncensored), chat, switch on Browser to hand over a task,
-  watch, take over when a login is needed, resume.
+- **Story:** pick a model (badges show vision and uncensored), chat, open the Browser, go to a page, hand
+  over a task, keep talking to the agent in the main composer, take over when a login is needed, resume.
 - **First viewport:** a translucent sidebar (chats) on the left, the conversation column (max 46rem) in the
-  middle, and the agent panel docked on the right only while a task exists.
-- **Signature:** the agent panel is a lit viewbox. The live browser view sits on a backlit surface that
-  brightens while the agent acts. The last click shows as a thin crosshair, and the steps run underneath as a
-  numbered film strip of thumbnails. The metaphor stays inside the agent panel.
+  middle, and the browser pane on the right while the chat has a browser or a task. A divider resizes the
+  pane; Expand gives it the window (the chat keeps a narrow column). The running task's status and controls
+  sit in a strip above the composer.
+- **Signature:** the browser pane is a lit viewbox. The live page sits on a backlit surface that brightens
+  while the agent acts. Reviewing a step shows its screenshot with a thin crosshair on the click, and the
+  steps run underneath as a numbered film strip of thumbnails. The metaphor stays inside the pane.
+- **Native view rule:** the live page is a native view drawn above all HTML. Anything the UI draws over the
+  pane (sheets, dialogs, the divider drag) must take the page off screen first; the pane then shows a still.

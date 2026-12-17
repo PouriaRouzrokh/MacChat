@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell } from 'electron'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { HFImportRequest, ProgressEvent, SendRequest, Settings } from '../shared/types'
+import type { Bounds, BrowserCommand, HFImportRequest, ProgressEvent, SendRequest, Settings } from '../shared/types'
 import { clearSharedProfile } from './agent/browser'
 import * as chat from './chat'
 import { guessChatFormat, importFromHF, listHFFiles, pullFromLibrary } from './hf'
@@ -47,6 +47,8 @@ function createWindow(): void {
       spellcheck: true
     }
   })
+  // The screenshot script sets MACCHAT_STILLS: its screenshots can't see native views, so the pane shows stills.
+  chat.setWindow(win, { stillsOnly: process.env.MACCHAT_STILLS === '1' })
   if (!CAPTURE) win.once('ready-to-show', () => win?.show())
   win.on('closed', () => {
     win = null
@@ -92,6 +94,8 @@ function buildMenu(): void {
           { label: 'New Chat', accelerator: 'Cmd+N', click: cmd('new-chat') },
           { label: 'New Private Chat', accelerator: 'Cmd+Shift+N', click: cmd('new-private-chat') },
           { type: 'separator' },
+          { label: 'Open Location…', accelerator: 'Cmd+L', click: cmd('location') },
+          { type: 'separator' },
           { role: 'close' }
         ]
       },
@@ -126,7 +130,7 @@ function registerIpc(): void {
   handle('settings:set', (patch: Partial<Settings>) => updateSettings(patch))
 
   handle('chats:list', () => store.listChats())
-  handle('chats:get', (id: string) => store.getChat(id))
+  handle('chats:get', (id: string) => chat.openChat(id))
   handle('chats:create', (opts: { private?: boolean }) => store.createChat({ private: opts?.private, model: getSettings().defaultModel }))
   handle('chats:rename', async (id: string, title: string) => {
     const c = await store.getChat(id)
@@ -146,7 +150,7 @@ function registerIpc(): void {
   })
   handle('chats:delete', (id: string) => chat.deleteChat(id))
   handle('chats:deleteAll', async () => {
-    for (const c of await store.listChats()) chat.agentControl(c.id, 'close')
+    for (const c of await store.listChats()) await chat.closeBrowser(c.id)
     await store.deleteAllChats()
   })
 
@@ -155,11 +159,14 @@ function registerIpc(): void {
   handle('chat:regenerate', (id: string, thinking?: boolean) => chat.regenerate(id, thinking))
   handle('chat:edit', (id: string, messageId: string, text: string, thinking?: boolean) => chat.editAndResend(id, messageId, text, thinking))
 
-  handle('agent:control', (id: string, cmd: 'pause' | 'resume' | 'stop' | 'show' | 'hide' | 'close', note?: string) =>
-    chat.agentControl(id, cmd, note)
-  )
-  handle('agent:state', (id: string) => chat.agentBrowserState(id))
+  handle('agent:control', (id: string, cmd: 'pause' | 'resume' | 'stop') => chat.agentControl(id, cmd))
   handle('agent:clearProfile', () => clearSharedProfile())
+
+  handle('browser:open', (id: string, opts: { address?: string; profile?: 'shared' | 'private' }) => chat.openBrowser(id, opts))
+  handle('browser:command', (id: string, cmd: BrowserCommand) => chat.browserCommand(id, cmd))
+  handle('browser:place', (id: string | null, bounds: Bounds | null) => chat.placeBrowser(id, bounds))
+  handle('browser:close', (id: string) => chat.closeBrowser(id))
+  handle('browser:state', (id: string) => chat.browserState(id))
 
   handle('models:list', () => listModels())
   handle('models:unload', (name: string) => unloadModel(name))
@@ -209,10 +216,14 @@ function registerIpc(): void {
 }
 
 app.whenReady().then(() => {
-  // mcfile://chat/<chatId>/<file> serves a chat's stored images to the UI, nothing else.
+  // mcfile://chat/<chatId>/<file> serves a chat's stored images to the UI (from disk, or from memory for a
+  // private chat), nothing else.
   protocol.handle('mcfile', (req) => {
     const u = new URL(req.url)
-    const [, chatId, name] = u.pathname.split('/')
+    const [, chatId, raw] = u.pathname.split('/')
+    const name = decodeURIComponent(raw ?? '')
+    const mem = u.hostname === 'chat' ? store.privateFile(chatId, name) : undefined
+    if (mem) return new Response(new Uint8Array(mem.data), { headers: { 'content-type': mem.mime } })
     const p = u.hostname === 'chat' ? store.filePath(chatId, name) : null
     if (!p) return new Response('Not found', { status: 404 })
     return net.fetch(pathToFileURL(p).toString())

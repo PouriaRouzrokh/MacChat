@@ -56,7 +56,7 @@ export function statusText(run: AgentRun): string {
     case 'running':
       return n ? `Working, step ${n + 1}` : 'Working'
     case 'paused':
-      return 'Paused for you'
+      return 'Paused'
     case 'waiting-user':
       return 'Waiting for you'
     case 'done':

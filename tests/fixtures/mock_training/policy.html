@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Information Privacy Policy</title>
+<style>
+  body { margin: 0; font: 16px/1.55 -apple-system, Helvetica, Arial, sans-serif; color: #1d2733; background: #fff; }
+  header { height: 56px; background: #23395b; color: #fff; display: flex; align-items: center; padding: 0 28px; font-weight: 600; }
+  main { max-width: 640px; margin: 24px auto; padding: 0 28px; }
+  button { font: inherit; padding: 10px 22px; border-radius: 6px; border: 1px solid #2563eb; background: #2563eb; color: #fff; }
+</style>
+</head>
+<body>
+<header>Northfield Health Sciences: Information Privacy Policy</header>
+<main>
+  <h1 style="font-size:22px">Policy IP-104: Use of patient information</h1>
+  <p>Staff may access patient information only as needed for their assigned duties. Devices that store patient information must be encrypted. Suspected privacy incidents must be reported to the Privacy Office within 24 hours.</p>
+  <p>Violations may lead to disciplinary action, up to and including termination.</p>
+  <button id="ack" type="button">I have read and understood this policy</button>
+</main>
+<script>
+  document.getElementById('ack').onclick = () => { if (window.opener) window.opener.postMessage('policy-ack', '*'); window.close(); };
+</script>
+</body>
+</html>

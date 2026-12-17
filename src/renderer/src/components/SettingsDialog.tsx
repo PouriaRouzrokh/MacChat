@@ -455,22 +455,12 @@ function Agent({ settings, onChange }: Props) {
       <div className="field">
         <label htmlFor="start">Start page</label>
         <input id="start" type="url" defaultValue={a.startUrl} onBlur={(e) => onChange({ agent: { ...a, startUrl: e.target.value.trim() || DEFAULT_START_URL } })} />
-        <p className="help">Where a new browser task begins, unless you give a start page in the composer.</p>
-      </div>
-      <div className="field">
-        <label htmlFor="steps">Step limit</label>
-        <input id="steps" type="number" min={5} max={200} defaultValue={a.maxSteps} onBlur={(e) => onChange({ agent: { ...a, maxSteps: Math.max(5, Math.min(200, Number(e.target.value) || 40)) } })} />
-        <p className="help">The agent stops after this many actions. Each step takes about 15–25 seconds with a 27B model on this Mac.</p>
+        <p className="help">The page the agent’s browser opens first. Tasks then work on whatever page is open.</p>
       </div>
       <div className="field">
         <span className="label">Ask before paying</span>
         <Switch label="Ask before paying" checked={a.askBeforePurchases} onChange={(v) => onChange({ agent: { ...a, askBeforePurchases: v } })} />
         <p className="help">The agent stops and asks you before it places an order, pays or sends money.</p>
-      </div>
-      <div className="field">
-        <span className="label">Show the browser window</span>
-        <Switch label="Show the browser window when a task starts" checked={a.showWindowOnStart} onChange={(v) => onChange({ agent: { ...a, showWindowOnStart: v } })} />
-        <p className="help">Off: the agent works out of sight and you watch it in the panel. You can open the window any time, and it opens by itself when the agent needs you.</p>
       </div>
       <div className="field">
         <span className="label">Saved logins</span>

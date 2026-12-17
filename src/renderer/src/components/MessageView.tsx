@@ -86,7 +86,7 @@ export function MessageView({ chatId, msg, isLast, streaming, onRegenerate, onEd
         {!editing && (
           <div className="msg-actions">
             <CopyButton text={msg.content} />
-            {!streaming && (
+            {!streaming && !msg.agentId && (
               <button
                 type="button"
                 className="icon-btn"
@@ -118,13 +118,13 @@ export function MessageView({ chatId, msg, isLast, streaming, onRegenerate, onEd
             <span>{statusText(run)}</span>
             {msg.model && <span>{shortName(msg.model)}</span>}
           </div>
-          {run.summary && !active && (
+          {run.summary && !active && !run.resultId && (
             <div className="summary">
               <Markdown text={run.summary} />
             </div>
           )}
           <button type="button" className="btn open" onClick={onOpenAgent}>
-            {active ? 'Watch the browser' : 'Review the steps'}
+            {active ? 'Show the browser' : 'Review the steps'}
           </button>
         </div>
       </article>
@@ -132,8 +132,14 @@ export function MessageView({ chatId, msg, isLast, streaming, onRegenerate, onEd
   }
 
   const waiting = streaming && isLast && !msg.content && !msg.thinking
+  const fromAgent = !!msg.agentId
   return (
     <article className="msg msg-assistant">
+      {fromAgent && (
+        <p className="agent-label">
+          <Globe /> Browser agent
+        </p>
+      )}
       {msg.thinking && (
         <details className="thinking">
           <summary>
@@ -161,7 +167,7 @@ export function MessageView({ chatId, msg, isLast, streaming, onRegenerate, onEd
       {!(streaming && isLast) && (msg.content || msg.error) && (
         <div className="msg-actions">
           {msg.content && <CopyButton text={msg.content} />}
-          {isLast && (
+          {isLast && !fromAgent && (
             <button type="button" className="icon-btn" aria-label="Regenerate answer" title="Regenerate" onClick={onRegenerate}>
               <RefreshCw />
             </button>

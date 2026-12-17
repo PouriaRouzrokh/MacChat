@@ -2,8 +2,8 @@
 
 import type { AgentAction } from '../../shared/types'
 
-export function agentInstructions(name: string, askBeforePurchases: boolean): string {
-  const who = name.trim() || 'the user'
+/** `who` is how to refer to the user (see userLabel). */
+export function agentInstructions(who: string, askBeforePurchases: boolean): string {
   return `You are operating a web browser for ${who} to complete a task. Each turn you receive a screenshot of the browser page. Choose the single next action that makes progress.
 
 Reply with exactly one JSON object and nothing else:
@@ -12,19 +12,80 @@ Reply with exactly one JSON object and nothing else:
 Actions:
 - click: {"action":"click","x":X,"y":Y,"target":"<what you are clicking>"}
   X and Y are on a 0-1000 grid: (0,0) is the top-left corner of the screenshot and (1000,1000) the bottom-right, whatever the image size.
-- type: {"action":"type","text":"...","submit":false}  types into the focused field; click the field first. Set "submit": true to press Enter afterwards.
-- key: {"action":"key","key":"Enter"}  (Enter, Tab, Backspace, Escape, ArrowDown, ArrowUp, PageDown, PageUp)
+- type: {"action":"type","x":X,"y":Y,"text":"...","submit":false}  clicks the field at X,Y, then types into it, replacing whatever the field held (add "append": true to keep it). Leave out x and y to type into the field that already has focus (a focused field shows a highlighted border; then type, don't click it again). Set "submit": true to press Enter afterwards.
+- key: {"action":"key","key":"Enter"}  (Enter, Tab, Backspace, Escape, ArrowDown, ArrowUp, PageDown, PageUp, Cmd+A to select all)
 - scroll: {"action":"scroll","direction":"down"}  or "up"
 - navigate: {"action":"navigate","url":"https://..."}  open an address directly
 - back: {"action":"back"}
 - wait: {"action":"wait"}  if the page is still loading
-- ask_user: {"action":"ask_user","question":"..."}  when you need ${who}: to log in, enter a password, a payment detail or a code, or to make a choice only they can make. They act in the browser window, then tell you to continue.
-- done: {"action":"done","summary":"..."}  when the whole task is complete. Summarize what you did and any result ${who} needs.
+- switch_tab: {"action":"switch_tab","tab":N}  when several tabs are open, look at tab N from the tab list. A new tab or pop-up becomes the current one by itself.
+- say: {"action":"say","text":"..."}  write to ${who} in the chat without touching the page: answer their message, or tell them something they need to know. Then carry on.
+- ask_user: {"action":"ask_user","question":"..."}  when you need ${who}: to log in, enter a password, a payment detail or a code, or to make a choice only they can make. They act in the browser, then tell you to continue.
+- done: {"action":"done","summary":"..."}  when the whole task is complete. Before you use it, check the result on the page against the task (for a shopping list, open the cart and compare it with the list) and fix anything missing or doubled. Summarize what you did and any result ${who} needs; say plainly if any part didn't work.
 - fail: {"action":"fail","reason":"..."}  only if the task is impossible.
 
+Any action can also carry "remember": "<a fact>" to write it in your notes, for example {"thought":"...","action":"click","x":500,"y":300,"remember":"Lesson 2: report a lost laptop within 24 hours"}. You only see your recent steps, but your notes stay with you for the whole task. Remember anything you will need later: an answer, a code, a price. In a task with several parts (a shopping list, a form with many sections), remember your progress each time you finish a part, for example "remember":"Done: bananas, oat milk. Left: eggs, bread, avocados". Check your notes before you start a part, so you never do one twice.
+
+${who} can message you while you work. Their messages come first in your next turn: follow them, even when they change the task.
 Never type passwords, card numbers or one-time codes yourself; use ask_user so ${who} can enter them.${
     askBeforePurchases ? `\nBefore clicking any button that places an order, pays, or sends money, use ask_user to confirm with ${who}.` : ''
   }`
+}
+
+/** How many history lines each step shows (a step is a line, plus one for each reply from the user), and how
+ * many of the newest keep the model's reason; older ones keep only what was done, to keep prompts short. */
+const HISTORY_SHOWN = 30
+const REASONS_SHOWN = 8
+/** The notes the agent carries, in characters (they go into every prompt, and long prompts are slow). */
+const NOTES_CHARS = 1500
+
+const noteLabel = (note: string) => /^([\w ]{1,24}):/.exec(note)?.[1].trim().toLowerCase()
+
+/**
+ * Add a note. A labelled note ("Done: bananas, oat milk") replaces earlier ones with the same label, so a
+ * running progress note doesn't pile up; past NOTES_CHARS in all, the oldest notes go.
+ */
+export function addNote(notes: string[], note: string): string[] {
+  const label = noteLabel(note)
+  const kept = label ? notes.filter((n) => noteLabel(n) !== label) : [...notes]
+  kept.push(note)
+  let total = kept.reduce((sum, n) => sum + n.length, 0)
+  while (kept.length > 1 && total > NOTES_CHARS) total -= kept.shift()!.length
+  return kept
+}
+
+/** One line of the step history, optionally with the model's reason for it. */
+export type HistoryLine = string | { text: string; why: string }
+
+interface StepContext {
+  task: string
+  history: HistoryLine[]
+  earlier: string[] // what the user told the agent earlier in the task; always shown, never trimmed
+  notes: string[] // what the agent wrote down to remember
+  messages: string[] // from the user since the last step
+  url: string
+  tabs: { title: string; url: string; active: boolean }[]
+  name: string // how to refer to the user
+}
+
+/** The text that goes with each screenshot. */
+export function stepPrompt(c: StepContext): string {
+  const who = c.name
+  const parts = [`Task: ${c.task}`]
+  if (c.earlier.length) parts.push(`What ${who} has told you since (still applies):\n${c.earlier.map((m) => `- "${m}"`).join('\n')}`)
+  if (c.notes.length) parts.push(`Your notes:\n${c.notes.map((m) => `- ${m}`).join('\n')}`)
+  const older = c.history.length - HISTORY_SHOWN
+  const shown = c.history.slice(-HISTORY_SHOWN)
+  const lines = shown.map((h, i) => (typeof h === 'string' ? h : i >= shown.length - REASONS_SHOWN ? `${h.text} (your reason: ${h.why})` : h.text))
+  parts.push(`Previous steps:\n${older > 0 ? `(${older} earlier lines not shown; your notes have what you remembered)\n` : ''}${lines.join('\n') || '(none yet)'}`)
+  if (c.messages.length) {
+    parts.push(`New message${c.messages.length > 1 ? 's' : ''} from ${who} (follow ${c.messages.length > 1 ? 'them' : 'it'}):\n${c.messages.map((m) => `"${m}"`).join('\n')}`)
+  }
+  if (c.tabs.length > 1) {
+    parts.push(`Open tabs:\n${c.tabs.map((t, i) => `${i + 1}. ${t.title || 'Untitled'} (${t.url})${t.active ? ', the one you are looking at' : ''}`).join('\n')}`)
+  }
+  parts.push(`Current address: ${c.url || 'about:blank'}\nThis is the current screenshot. What is the next action?`)
+  return parts.join('\n\n')
 }
 
 /** Pull the first JSON object with an "action" key out of a model reply. */
@@ -55,7 +116,33 @@ export function parseAction(raw: string): AgentAction | null {
     }
     start = text.indexOf('{', start + 1)
   }
-  return null
+  return looseAction(text)
+}
+
+const STRING_KEYS = ['thought', 'target', 'text', 'url', 'key', 'direction', 'question', 'summary', 'reason', 'remember']
+
+/**
+ * Last resort for a reply that is almost JSON, most often a quote mark left unescaped inside the thought
+ * ("...shows "In your cart: 0", so..."): read the action and its fields one at a time.
+ */
+function looseAction(text: string): AgentAction | null {
+  const name = /"action"\s*:\s*"([a-z_]+)"/i.exec(text)?.[1]
+  if (!name) return null
+  const a: AgentAction = { action: name }
+  for (const k of ['x', 'y', 'tab']) {
+    const m = new RegExp(`"${k}"\\s*:\\s*(-?\\d+(?:\\.\\d+)?)`).exec(text)
+    if (m) a[k] = Number(m[1])
+  }
+  for (const k of ['submit', 'append']) {
+    const m = new RegExp(`"${k}"\\s*:\\s*(true|false)`).exec(text)
+    if (m) a[k] = m[1] === 'true'
+  }
+  for (const k of STRING_KEYS) {
+    // A string runs to the last quote before the next key or the closing brace, so stray quotes inside it don't end it.
+    const m = new RegExp(`"${k}"\\s*:\\s*"([\\s\\S]*?)"(?=\\s*,\\s*"[a-z_]+"\\s*:|\\s*\\})`, 'i').exec(text)
+    if (m) a[k] = m[1].replace(/\\"/g, '"')
+  }
+  return a
 }
 
 const num = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN)

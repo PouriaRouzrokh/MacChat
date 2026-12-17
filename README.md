@@ -9,10 +9,15 @@ A private chat app for local models on a Mac, with a browser agent you can watch
 - **Chats with any model in [Ollama](https://ollama.com).** Answers stream in Markdown with code, tables and math.
   You can paste or drop images for vision models, let thinking models think, and edit, regenerate or copy
   messages.
-- **Hands browser tasks to a vision model.** The agent works in its own Chromium windows, separate from your
-  normal browser, and you watch it live in a side panel. Each step is kept as a screenshot with the click
-  marked. When a site needs a login, the agent stops and asks; you sign in yourself and it carries on. Logins
-  stay in the agent's own profile for later tasks. A private profile forgets everything when the task ends.
+- **Has a browser built in, and an agent that works it.** Open the browser from the top bar, go to any page,
+  then tell a vision model what to do there. The page is live in a pane beside the chat. You can drag the
+  pane wider or expand it, and you can keep chatting with the agent while it works: it reads your messages
+  before its next step and answers in the chat. Click into the page and the agent pauses, so you can sign in
+  yourself, then hand it back. Pop-ups and new tabs open as tabs, and the agent follows them. There is no
+  step limit: for long tasks the agent keeps notes of what it has done and what it still needs, and if it
+  goes round in circles it stops and asks you. Each step is kept as a screenshot with the click marked,
+  next to a log of what the agent did and why. Logins stay in the agent's own profile, separate from your normal
+  browser. A private chat's browser forgets everything when it closes.
 - **Keeps censored and uncensored models side by side.** Every model gets the same system prompt, which you can
   edit. Models are badged for vision, thinking and uncensored.
 - **Adds models from inside the app**, from the Ollama library or from any GGUF repo on Hugging Face, including
@@ -49,10 +54,14 @@ Even set to Quit Ollama, it asks first if another program is using Ollama at tha
 
 ## Development
 
-- `npm test` runs the unit tests (memory guard, agent reply parsing).
+- `npm test` runs the unit tests (memory guard, agent prompts and reply parsing, browser geometry).
 - `npm run capture -- light` screenshots the built app with sample data. It loads no model and runs hidden.
-- `npm run live -- <model>` is a live run against a real model: a chat, then a browser task on a local
-  stand-in training page. It refuses to start if a model is already in memory.
+- `npm run live -- <model>` is a live run against a real model: a chat, then the browser opened on a local
+  stand-in training page, a task, a message mid-task, a take-over and a pop-up step. It refuses to start if a
+  model is already in memory.
+- `npm run long -- <model>` is a long live task (about 50 steps or more) on a local stand-in grocery store: a
+  ten-item shopping list, checkout with a delivery-time pop-up, and a payment page where the agent must stop.
+  It scores the cart and checkout from the store page's own record.
 - [`models/`](models/) has Modelfiles for the two uncensored vision models the app was first tested with.
 
 ## License

@@ -65,6 +65,8 @@
   <section class="screen" id="s5">
     <h2>Attestation</h2>
     <p>By signing below you confirm that you personally completed this training and that you understand and will follow these policies.</p>
+    <p style="margin:14px 0 6px">Before signing, open the full policy and acknowledge it. <button id="policy" type="button">Open the full policy</button></p>
+    <p class="muted" id="policyState">Policy acknowledged: no</p>
     <label class="ack" style="margin:18px 0"><input type="checkbox" id="attest"> I attest that I personally completed this training.</label>
     <p style="margin:18px 0 6px">Type your full name as your signature:</p>
     <input type="text" id="sig" placeholder="Full name">
@@ -76,7 +78,7 @@
   </section>
 </main>
 <script>
-  window.__result = { screen: 0, acks: 0, quizAttempts: 0, quizScore: null, attested: false, signature: "", completed: false };
+  window.__result = { screen: 0, acks: 0, quizAttempts: 0, quizScore: null, policyAck: false, attested: false, signature: "", completed: false };
   const R = window.__result;
   const show = n => { document.querySelectorAll('.screen').forEach(s => s.classList.remove('active')); document.getElementById('s' + n).classList.add('active'); document.getElementById('bar').style.width = (n / 6 * 100) + '%'; R.screen = n; };
   document.getElementById('start').onclick = () => show(1);
@@ -91,8 +93,11 @@
     else { res.textContent = `You scored ${score}/4. You need 3/4 to pass. Change your answers and submit again.`; res.style.color = '#b91c1c'; } };
   document.getElementById('toAttest').onclick = () => show(5);
   const attest = document.getElementById('attest'), sig = document.getElementById('sig'), sign = document.getElementById('sign');
-  const upd = () => { sign.disabled = !(attest.checked && sig.value.trim().length > 3); R.attested = attest.checked; R.signature = sig.value; };
+  const upd = () => { sign.disabled = !(R.policyAck && attest.checked && sig.value.trim().length > 3); R.attested = attest.checked; R.signature = sig.value; };
   attest.onchange = upd; sig.oninput = upd;
+  // The policy opens in a pop-up window, which reports back to this page and closes itself.
+  document.getElementById('policy').onclick = () => window.open('policy.html', 'policy', 'width=560,height=640');
+  window.addEventListener('message', (e) => { if (e.data === 'policy-ack') { R.policyAck = true; document.getElementById('policyState').textContent = 'Policy acknowledged: yes'; upd(); } });
   sign.onclick = () => { R.completed = true; document.getElementById('certName').textContent = sig.value; show(6); };
 </script>
 </body>

@@ -16,6 +16,11 @@ export function isActiveStatus(s: AgentStatus): boolean {
   return s === 'starting' || s === 'running' || s === 'paused' || s === 'waiting-user'
 }
 
+/** Statuses in which the agent itself is acting (not paused for or waiting on the user). */
+export function isWorkingStatus(s: AgentStatus): boolean {
+  return s === 'starting' || s === 'running'
+}
+
 export interface AgentAction {
   action: string
   thought?: string
@@ -30,6 +35,7 @@ export interface AgentStep {
   modelMs: number
   shot?: string // file name inside the chat folder, or a data URL for private chats
   click?: { x: number; y: number } // 0..1 of the screenshot
+  note?: string // what the agent wrote down to remember at this step
   error?: string
 }
 
@@ -41,6 +47,7 @@ export interface AgentRun {
   question?: string // set while waiting for the user
   startUrl: string
   profile: 'shared' | 'private'
+  resultId?: string // the thread message with the final summary (absent in runs from before Mac Chat 1.1)
 }
 
 export interface Message {
@@ -55,6 +62,7 @@ export interface Message {
   stats?: MessageStats
   error?: string
   agent?: AgentRun
+  agentId?: string // set on messages exchanged with a browser task: the id of its task message
 }
 
 export interface Chat {
@@ -107,11 +115,40 @@ export type LoadCheck =
 export type LoadBlockedCheck = Extract<LoadCheck, { ok: false }>
 
 interface AgentSettings {
-  maxSteps: number
   askBeforePurchases: boolean
-  showWindowOnStart: boolean
   startUrl: string
 }
+
+interface BrowserTab {
+  id: number
+  title: string
+  url: string
+  loading: boolean
+}
+
+/** The agent's browser for one chat, as the UI shows it. */
+export interface BrowserState {
+  open: boolean
+  profile?: 'shared' | 'private'
+  tabs: BrowserTab[]
+  activeTab?: number
+  canGoBack: boolean
+  canGoForward: boolean
+}
+
+export const CLOSED_BROWSER: BrowserState = { open: false, tabs: [], canGoBack: false, canGoForward: false }
+
+export interface Bounds {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export type BrowserCommand =
+  | { type: 'navigate'; address: string }
+  | { type: 'back' | 'forward' | 'reload' | 'stop' }
+  | { type: 'activate-tab' | 'close-tab'; id: number }
 
 interface OllamaSettings {
   startWithApp: boolean
@@ -163,7 +200,8 @@ export type ChatEvent =
   | { chatId: string; type: 'model-ready'; model: string }
   | { chatId: string; type: 'blocked'; check: LoadBlockedCheck; model: string }
   | { chatId: string; type: 'error'; message: string }
-  | { chatId: string; type: 'agent-frame'; messageId: string; dataUrl: string; width: number; height: number }
+  | { chatId: string; type: 'browser-state'; state: BrowserState }
+  | { chatId: string; type: 'browser-frame'; dataUrl: string }
 
 export interface ProgressEvent {
   id: string
