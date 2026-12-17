@@ -1,20 +1,17 @@
 // Minimal Ollama HTTP client. Talks only to the local server.
 
-export const OLLAMA = 'http://127.0.0.1:11434'
+const OLLAMA = 'http://127.0.0.1:11434'
 
 export interface OllamaTag {
   name: string
   size: number
   digest: string
-  modified_at?: string
-  details?: { family?: string; parameter_size?: string; quantization_level?: string }
+  details?: { parameter_size?: string }
 }
 
 export interface OllamaPs {
   name: string
   size: number
-  size_vram: number
-  expires_at?: string
   context_length?: number
 }
 
@@ -22,23 +19,24 @@ export interface OllamaChatMessage {
   role: 'system' | 'user' | 'assistant'
   content: string
   images?: string[]
-  thinking?: string
 }
 
 export interface OllamaChatChunk {
   message?: { role: string; content?: string; thinking?: string }
   done?: boolean
-  done_reason?: string
   prompt_eval_count?: number
   eval_count?: number
   eval_duration?: number
-  total_duration?: number
   error?: string
+}
+
+async function failure(what: string, res: Response): Promise<Error> {
+  return new Error(`${what}: ${res.status} ${await res.text().catch(() => '')}`.trim())
 }
 
 async function json<T>(path: string, init?: RequestInit, timeoutMs = 15000): Promise<T> {
   const res = await fetch(OLLAMA + path, { ...init, signal: init?.signal ?? AbortSignal.timeout(timeoutMs) })
-  if (!res.ok) throw new Error(`Ollama ${path} failed: ${res.status} ${await res.text().catch(() => '')}`.trim())
+  if (!res.ok) throw await failure(`Ollama ${path} failed`, res)
   return (await res.json()) as T
 }
 
@@ -55,7 +53,7 @@ export async function tags(): Promise<OllamaTag[]> {
   return (await json<{ models: OllamaTag[] }>('/api/tags')).models ?? []
 }
 
-export async function show(model: string): Promise<{ capabilities?: string[]; details?: OllamaTag['details'] }> {
+export async function show(model: string): Promise<{ capabilities?: string[] }> {
   return json('/api/show', { method: 'POST', body: JSON.stringify({ model }) })
 }
 
@@ -69,23 +67,19 @@ export async function unload(model: string): Promise<void> {
 }
 
 /** Load a model without generating anything. Resolves once it is resident. */
-export async function preload(model: string, keepAlive: string, numCtx: number, signal?: AbortSignal): Promise<void> {
-  await json(
-    '/api/generate',
-    { method: 'POST', body: JSON.stringify({ model, keep_alive: keepAlive, options: { num_ctx: numCtx } }), signal },
-    600000
-  )
+export async function preload(model: string, keepAlive: string, numCtx: number): Promise<void> {
+  await json('/api/generate', { method: 'POST', body: JSON.stringify({ model, keep_alive: keepAlive, options: { num_ctx: numCtx } }) }, 600000)
 }
 
 export async function* chatStream(body: Record<string, unknown>, signal: AbortSignal): AsyncGenerator<OllamaChatChunk> {
   const res = await fetch(OLLAMA + '/api/chat', { method: 'POST', body: JSON.stringify({ ...body, stream: true }), signal })
-  if (!res.ok || !res.body) throw new Error(`Ollama chat failed: ${res.status} ${await res.text().catch(() => '')}`.trim())
+  if (!res.ok || !res.body) throw await failure('Ollama chat failed', res)
   yield* ndjson<OllamaChatChunk>(res.body)
 }
 
 export async function chatOnce(body: Record<string, unknown>, signal: AbortSignal): Promise<OllamaChatChunk> {
   const res = await fetch(OLLAMA + '/api/chat', { method: 'POST', body: JSON.stringify({ ...body, stream: false }), signal })
-  if (!res.ok) throw new Error(`Ollama chat failed: ${res.status} ${await res.text().catch(() => '')}`.trim())
+  if (!res.ok) throw await failure('Ollama chat failed', res)
   return (await res.json()) as OllamaChatChunk
 }
 
@@ -100,7 +94,7 @@ export async function* pull(
 
 export async function remove(model: string): Promise<void> {
   const res = await fetch(OLLAMA + '/api/delete', { method: 'DELETE', body: JSON.stringify({ model }) })
-  if (!res.ok) throw new Error(`Couldn't delete ${model}: ${res.status} ${await res.text().catch(() => '')}`.trim())
+  if (!res.ok) throw await failure(`Couldn't delete ${model}`, res)
 }
 
 async function* ndjson<T>(body: ReadableStream<Uint8Array>): AsyncGenerator<T> {

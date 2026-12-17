@@ -1,12 +1,12 @@
 // The agent's own browser: real Chromium windows inside Mac Chat, with their own cookies (never your Chrome's).
 // The agent sees them through screenshots and acts through DevTools input events, so it never moves your
 // mouse or types into other apps. You can show a window at any time and use it yourself, for example to log in.
-// The shared profile keeps logins between tasks; a private profile forgets everything when the task closes.
+// The shared profile keeps logins between tasks; a private profile forgets everything when its task ends.
 
 import { BrowserWindow, nativeImage, session, type NativeImage, type WebContents } from 'electron'
 
 const UA = `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome} Safari/537.36`
-export const SHARED_PARTITION = 'persist:macchat-agent'
+const SHARED_PARTITION = 'persist:macchat-agent'
 
 const KEYS: Record<string, { key: string; code: string; keyCode: number; text?: string }> = {
   enter: { key: 'Enter', code: 'Enter', keyCode: 13, text: '\r' },
@@ -46,8 +46,7 @@ export class AgentBrowser {
     readonly profile: 'shared' | 'private',
     chatId: string,
     private title: string,
-    show: boolean,
-    private onWindowsChanged?: () => void
+    show: boolean
   ) {
     this.partition = profile === 'shared' ? SHARED_PARTITION : `macchat-private-${chatId}`
     this.shown = show
@@ -72,7 +71,6 @@ export class AgentBrowser {
     })
     win.on('closed', () => {
       this.wins = this.wins.filter((w) => w !== win)
-      this.onWindowsChanged?.()
     })
     win.webContents.on('page-title-updated', () => win.setTitle(`Agent: ${this.title}`))
     // Pop-ups (sign-in windows, new tabs) open as more agent windows in the same profile, so logins carry over.
@@ -84,18 +82,11 @@ export class AgentBrowser {
         webPreferences: { partition: this.partition, backgroundThrottling: false, sandbox: true, contextIsolation: true }
       }
     }))
-    win.webContents.on('did-create-window', (child) => {
-      this.track(child)
-      this.onWindowsChanged?.()
-    })
+    win.webContents.on('did-create-window', (child) => this.track(child))
   }
 
   get alive(): boolean {
     return this.wins.some((w) => !w.isDestroyed())
-  }
-
-  get windowCount(): number {
-    return this.wins.filter((w) => !w.isDestroyed()).length
   }
 
   private active(): BrowserWindow {
@@ -162,9 +153,8 @@ export class AgentBrowser {
   async capture(): Promise<{ png: Buffer; width: number; height: number; jpegDataUrl: (w: number) => string }> {
     const win = this.active()
     const [cw, ch] = win.getContentSize()
-    let img = await this.grab(win)
-    if (img.getSize().width !== cw) img = img.resize({ width: cw, height: ch, quality: 'good' })
-    const shot = img
+    let shot = await this.grab(win)
+    if (shot.getSize().width !== cw) shot = shot.resize({ width: cw, height: ch, quality: 'good' })
     return {
       png: shot.toPNG(),
       width: cw,
@@ -217,9 +207,9 @@ export class AgentBrowser {
   async navigate(url: string): Promise<void> {
     const target = /^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`
     if (!/^(https?:|about:blank|file:)/i.test(target)) throw new Error(`Won’t open ${target}`)
-    await this.wc()
-      .loadURL(target)
-      .catch(() => undefined) // a page that never finishes loading is still usable
+    // loadURL rejects on failed or aborted loads (e.g. a redirect) and never settles on a page that keeps
+    // loading; either way the page is usable, so cap the wait.
+    await Promise.race([this.wc().loadURL(target).catch(() => undefined), new Promise((r) => setTimeout(r, 15000))])
   }
 
   async back(): Promise<void> {

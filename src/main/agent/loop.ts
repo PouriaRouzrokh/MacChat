@@ -1,7 +1,7 @@
 // The agent's step loop: screenshot → model → one action → repeat, with pause, take-over and stop.
 
-import type { AgentStep, Chat, Message } from '../../shared/types'
-import { keepAlive } from '../models'
+import { isActiveStatus, type AgentStep, type Chat, type Message } from '../../shared/types'
+import { ensureModel, keepAlive } from '../models'
 import * as ollama from '../ollama'
 import { getSettings, renderSystemPrompt } from '../settings'
 import { saveFile } from '../store'
@@ -34,7 +34,7 @@ export class AgentRunner {
   }
 
   get active(): boolean {
-    return ['starting', 'running', 'paused', 'waiting-user'].includes(this.run.status)
+    return isActiveStatus(this.run.status)
   }
 
   private async commit(): Promise<void> {
@@ -97,6 +97,10 @@ export class AgentRunner {
           this.run.status = 'running'
           await this.commit()
         }
+
+        // The model may have been unloaded during a long wait for the user; reloading goes through the
+        // memory guard again, so another program's model can never be stacked under it.
+        this.ctx = await ensureModel(this.model, this.ctx)
 
         const cap = await this.browser.capture()
         const shot = await saveFile(this.chat, 'png', cap.png)
@@ -234,6 +238,7 @@ export class AgentRunner {
     } finally {
       if (this.frameTimer) clearInterval(this.frameTimer)
       await this.frame()
+      if (this.browser.profile === 'private') await this.browser.close()
       await this.commit()
     }
   }

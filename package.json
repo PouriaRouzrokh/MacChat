@@ -10,14 +10,14 @@
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
-    "start": "electron-vite preview",
+    "start": "electron-vite preview --skipBuild",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "e2e": "electron-vite build && playwright test",
-    "dist": "electron-vite build && electron-builder --mac --dir"
+    "dist": "electron-vite build && electron-builder --mac --dir",
+    "capture": "electron-vite build && node --experimental-strip-types tests/e2e/capture.ts",
+    "live": "electron-vite build && node --experimental-strip-types tests/e2e/live.ts"
   },
   "dependencies": {
-    "highlight.js": "^11.13.0",
     "katex": "^0.19.1",
     "lucide-react": "^1.93.0",
     "react": "^19.3.1",

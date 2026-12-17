@@ -1,4 +1,4 @@
-import type { Message } from '@shared/types'
+import { isActiveStatus, type Message } from '@shared/types'
 import { AppWindow, Hand, Play, Square, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { chatFileUrl, statusText } from '../lib'
@@ -8,7 +8,7 @@ interface Props {
   chatId: string
   msg: Message
   frame: { dataUrl: string; width: number; height: number } | null
-  browser: { open: boolean; visible: boolean; windows: number }
+  browser: { open: boolean; visible: boolean }
   onControl: (cmd: 'pause' | 'resume' | 'stop' | 'show' | 'hide' | 'close', note?: string) => void
   onHide: () => void
 }
@@ -17,7 +17,7 @@ export function AgentPanel({ chatId, msg, frame, browser, onControl, onHide }: P
   const run = msg.agent!
   const [selected, setSelected] = useState<number | null>(null)
   const [reply, setReply] = useState('')
-  const active = ['starting', 'running', 'paused', 'waiting-user'].includes(run.status)
+  const active = isActiveStatus(run.status)
   const last = run.steps[run.steps.length - 1]
   const step = selected !== null ? run.steps.find((s) => s.n === selected) : last
 

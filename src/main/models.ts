@@ -1,19 +1,19 @@
 // Model catalog and the load/unload lifecycle. The app remembers which models it loaded itself, unloads
 // them when you switch or quit, and never unloads a model another program is using.
 
-import type { LoadCheck, MemoryStatus, ModelInfo } from '../shared/types'
+import type { LoadBlockedCheck, MemoryStatus, ModelInfo } from '../shared/types'
 import { getStatus, planLoad } from './memory'
 import * as ollama from './ollama'
 import { getSettings } from './settings'
 
-export const UNCENSORED_RE = /uncensored|abliterat|heretic|obliterat|decensor|unfiltered/i
+const UNCENSORED_RE = /uncensored|abliterat|heretic|obliterat|decensor|unfiltered/i
 
 const owned = new Set<string>()
 const capCache = new Map<string, { digest: string; capabilities: string[] }>()
 
 export class LoadBlocked extends Error {
-  constructor(public check: LoadCheck) {
-    super(check.ok ? 'blocked' : check.message)
+  constructor(public check: LoadBlockedCheck) {
+    super(check.message)
   }
 }
 
@@ -36,12 +36,9 @@ export async function listModels(): Promise<ModelInfo[]> {
       return {
         name: m.name,
         sizeBytes: m.size,
-        family: m.details?.family,
         parameterSize: m.details?.parameter_size,
-        quantization: m.details?.quantization_level,
         capabilities: cached.capabilities,
-        uncensored: flags[m.name]?.uncensored ?? UNCENSORED_RE.test(m.name),
-        modifiedAt: m.modified_at
+        uncensored: flags[m.name]?.uncensored ?? UNCENSORED_RE.test(m.name)
       }
     })
   )

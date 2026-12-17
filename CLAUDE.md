@@ -11,8 +11,10 @@ Stack: Electron 45 + electron-vite 6 + React 19 + TypeScript, Node 22. Models ru
 (`http://127.0.0.1:11434`).
 
 - `npm run dev` starts the app with hot reload. `npm run build` builds it. `npm start` runs the built app.
-- `npm test` runs the unit tests (vitest). `npm run e2e` drives the built app with Playwright.
-- `npm run dist` packages `Mac Chat.app` (unsigned) into `dist/`.
+- `npm test` runs the unit tests (vitest). `npm run typecheck` checks types.
+- `npm run capture -- [light|dark]` screenshots the built app with sample data (no model, runs hidden).
+- `npm run live -- [model]` is a live run against one real model; it refuses to start if a model is loaded.
+- `npm run dist` packages `Mac Chat.app` (ad-hoc signed) into `dist/`.
 
 ## Hard safety rules (memory)
 
@@ -33,13 +35,18 @@ in `~/Library/Application Support/Mac Chat/`, never in the tree. Test fixtures u
 ## Architecture
 
 - `src/main/`: Electron main process.
+  - `index.ts`: window, IPC, menu, the `mcfile://` protocol for chat images, the quit flow.
+  - `chat.ts`: conversations, streaming, regenerate and edit, starting agent tasks.
   - `ollama.ts`: Ollama HTTP client.
+  - `ollamaApp.ts`: starting and quitting the Ollama server, its one-model safety settings, who else uses it.
   - `memory.ts`: the memory guard.
   - `models.ts`: model catalog and load/unload lifecycle.
-  - `store.ts`: chats on disk, real deletion.
-  - `settings.ts`
-  - `hf.ts`: Hugging Face imports into Ollama.
-  - `agent/`: the browser agent (isolated Chromium windows, capture, CDP input, the step loop).
+  - `store.ts`: chats on disk, real deletion, private chats in memory.
+  - `settings.ts`: settings on disk and the system prompt.
+  - `hf.ts`: adding models from the Ollama library or a Hugging Face GGUF repo.
+  - `agent/browser.ts`: isolated Chromium windows, screenshots, DevTools input.
+  - `agent/loop.ts`: the step loop with pause, take-over and stop.
+  - `agent/prompt.ts`: agent instructions and reply parsing.
 - `src/preload/`: the typed bridge (`window.mac`).
 - `src/renderer/`: the React UI.
 - `src/shared/`: types shared across processes.

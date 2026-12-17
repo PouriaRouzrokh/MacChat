@@ -1,7 +1,7 @@
 import type { ModelInfo, SendRequest } from '@shared/types'
 import { ArrowUp, Brain, Globe, Paperclip, Square, X } from 'lucide-react'
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from 'react'
-import { readImage, shortName } from '../lib'
+import { cleanError, readImage, shortName } from '../lib'
 
 type Img = { name: string; mime: string; base64: string; url: string }
 
@@ -84,7 +84,7 @@ export function Composer({ model, busy, isPrivate, agentRunning, defaultStartUrl
     }
     const req: SendRequest = {
       text: t,
-      images: images.map(({ name, mime, base64 }) => ({ name, mime, base64 })),
+      images: images.map(({ mime, base64 }) => ({ mime, base64 })),
       thinking: canThink && thinking,
       agent: agentOn ? { startUrl: startUrl.trim() || undefined, profile: isPrivate ? 'private' : profile } : undefined
     }
@@ -94,7 +94,7 @@ export function Composer({ model, busy, isPrivate, agentRunning, defaultStartUrl
     try {
       await onSend(req)
     } catch (e) {
-      setError((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
+      setError(cleanError(e))
       setText(t)
     }
   }

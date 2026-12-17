@@ -18,6 +18,7 @@ const CAPTURE = process.env.MACCHAT_CAPTURE === '1'
 protocol.registerSchemesAsPrivileged([{ scheme: 'mcfile', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
 
 let win: BrowserWindow | null = null
+const isWebUrl = (url: string) => /^https?:\/\//.test(url)
 const jobs = new Map<string, AbortController>()
 
 function send(channel: string, payload: unknown): void {
@@ -56,10 +57,10 @@ function createWindow(): void {
   win.webContents.on('will-navigate', (e, url) => {
     if (process.env.ELECTRON_RENDERER_URL && url.startsWith(process.env.ELECTRON_RENDERER_URL)) return
     e.preventDefault()
-    if (/^https?:\/\//.test(url)) void shell.openExternal(url)
+    if (isWebUrl(url)) void shell.openExternal(url)
   })
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//.test(url)) void shell.openExternal(url)
+    if (isWebUrl(url)) void shell.openExternal(url)
     return { action: 'deny' }
   })
 
@@ -199,36 +200,12 @@ function registerIpc(): void {
     })
   })
 
-  // Test hook (capture mode only): open an agent browser, screenshot it, close it. Loads no model.
-  if (CAPTURE) {
-    handle('debug:agentCapture', async (url: string) => {
-      const { AgentBrowser } = await import('./agent/browser')
-      const b = new AgentBrowser('private', '00000000-0000-0000-0000-000000000000', 'test', false)
-      try {
-        await b.navigate(url)
-        const out: string[] = []
-        for (let i = 0; i < 3; i++) {
-          const c = await b.capture()
-          out.push(`${c.width}x${c.height} ${c.png.length} bytes`)
-        }
-        await b.click(0.765, 0.755)
-        await b.settle()
-        const after = await b.capture()
-        out.push(`after click ${after.png.length} bytes`)
-        return out
-      } finally {
-        await b.close()
-      }
-    })
-  }
-
-  handle('ollama:start', async () => ollamaApp.ensureRunning(getSettings().ollama.safeSettings))
   handle('ollama:restartSafely', () => ollamaApp.restartSafely(ownedSet()))
 
   handle('memory:status', () => memoryStatus())
-  handle('app:info', () => ({ dataPath: store.dataRoot(), version: app.getVersion() }))
+  handle('app:info', () => ({ dataPath: store.dataRoot() }))
   handle('app:openDataFolder', () => shell.openPath(store.dataRoot()))
-  handle('app:openExternal', (url: string) => (/^https?:\/\//.test(url) ? shell.openExternal(url) : undefined))
+  handle('app:openExternal', (url: string) => (isWebUrl(url) ? shell.openExternal(url) : undefined))
 }
 
 app.whenReady().then(() => {
@@ -245,7 +222,7 @@ app.whenReady().then(() => {
   registerIpc()
   buildMenu()
   createWindow()
-  // Start Ollama with the app (never in test capture mode, which must not touch the real Ollama).
+  // Start Ollama with the app (never in test mode, which must not start or quit the user's Ollama).
   if (!CAPTURE && getSettings().ollama.startWithApp) {
     void ollamaApp.ensureRunning(getSettings().ollama.safeSettings).then(() => memoryStatus().then((m) => send('memory', m), () => undefined))
   }
@@ -282,9 +259,12 @@ async function decideOllamaOnQuit(): Promise<void> {
 }
 
 let cleaned = false
+let quitting = false
 app.on('before-quit', (e) => {
   if (cleaned) return
   e.preventDefault()
+  if (quitting) return
+  quitting = true
   const timeout = new Promise((r) => setTimeout(r, 8000))
   void Promise.race([Promise.allSettled([chat.shutdown(), unloadOwned()]), timeout])
     .then(() => decideOllamaOnQuit())

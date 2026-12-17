@@ -12,7 +12,7 @@ import * as store from './store'
 type Emit = (e: ChatEvent) => void
 
 const streams = new Map<string, AbortController>()
-const agents = new Map<string, { browser: AgentBrowser; runner?: AgentRunner }>()
+const agents = new Map<string, { browser: AgentBrowser; runner: AgentRunner }>()
 let emit: Emit = () => undefined
 
 export function setEmitter(fn: Emit): void {
@@ -154,7 +154,7 @@ async function startAgent(chat: Chat, model: string, req: SendRequest): Promise<
   const s = getSettings()
   const profile = chat.private ? 'private' : (req.agent?.profile ?? 'shared')
   const existing = agents.get(chat.id)
-  if (existing?.runner?.active) throw new Error('A browser task is already running in this chat. Stop it first.')
+  if (existing?.runner.active) throw new Error('A browser task is already running in this chat. Stop it first.')
 
   const startUrl = req.agent?.startUrl?.trim() || ''
   const reuse = existing?.browser.alive && existing.browser.profile === profile
@@ -191,7 +191,7 @@ async function startAgent(chat: Chat, model: string, req: SendRequest): Promise<
 
 export async function stop(chatId: string): Promise<void> {
   streams.get(chatId)?.abort()
-  agents.get(chatId)?.runner?.stop()
+  agents.get(chatId)?.runner.stop()
 }
 
 export async function regenerate(chatId: string, thinking?: boolean): Promise<void> {
@@ -218,21 +218,21 @@ export async function editAndResend(chatId: string, messageId: string, text: str
 export function agentControl(chatId: string, cmd: 'pause' | 'resume' | 'stop' | 'show' | 'hide' | 'close', note?: string): void {
   const a = agents.get(chatId)
   if (!a) return
-  if (cmd === 'pause') a.runner?.pause()
-  if (cmd === 'resume') a.runner?.resume(note)
-  if (cmd === 'stop') a.runner?.stop()
+  if (cmd === 'pause') a.runner.pause()
+  if (cmd === 'resume') a.runner.resume(note)
+  if (cmd === 'stop') a.runner.stop()
   if (cmd === 'show') a.browser.show()
   if (cmd === 'hide') a.browser.hide()
   if (cmd === 'close') {
-    a.runner?.stop()
+    a.runner.stop()
     void a.browser.close()
     agents.delete(chatId)
   }
 }
 
-export function agentBrowserState(chatId: string): { open: boolean; visible: boolean; windows: number } {
+export function agentBrowserState(chatId: string): { open: boolean; visible: boolean } {
   const a = agents.get(chatId)
-  return { open: !!a?.browser.alive, visible: !!a?.browser.visible, windows: a?.browser.windowCount ?? 0 }
+  return { open: !!a?.browser.alive, visible: !!a?.browser.visible }
 }
 
 export async function deleteChat(chatId: string): Promise<void> {
@@ -245,7 +245,7 @@ export async function shutdown(): Promise<void> {
   for (const ac of streams.values()) ac.abort()
   await Promise.allSettled(
     [...agents.values()].map(async (a) => {
-      a.runner?.stop()
+      a.runner.stop()
       await a.browser.close()
     })
   )

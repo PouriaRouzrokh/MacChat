@@ -2,16 +2,16 @@ import { app } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
 import { writeFile, rename } from 'node:fs/promises'
 import { join } from 'node:path'
-import { DEFAULT_SYSTEM_PROMPT, type Settings } from '../shared/types'
+import { DEFAULT_START_URL, DEFAULT_SYSTEM_PROMPT, type Settings } from '../shared/types'
 
-export const DEFAULTS: Settings = {
+const DEFAULTS: Settings = {
   userName: '',
   systemPrompt: DEFAULT_SYSTEM_PROMPT,
   keepAliveMinutes: 10,
   contextLength: 16384,
   thinking: false,
   theme: 'system',
-  agent: { maxSteps: 40, askBeforePurchases: true, showWindowOnStart: false, startUrl: 'https://duckduckgo.com' },
+  agent: { maxSteps: 40, askBeforePurchases: true, showWindowOnStart: false, startUrl: DEFAULT_START_URL },
   ollama: { startWithApp: true, safeSettings: true, onQuit: 'ask' },
   modelFlags: {}
 }

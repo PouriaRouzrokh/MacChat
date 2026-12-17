@@ -1,6 +1,7 @@
 // Seeds a throwaway data folder with sample chats, launches the built app hidden (it never takes the screen),
-// and saves screenshots of the main states to tests/screens/. Loads no model.
-// Run: npm run build && npx tsx tests/e2e/capture.ts   (or: node --experimental-strip-types tests/e2e/capture.ts)
+// and saves screenshots of the main states to tests/screens/. Loads no model; needs Ollama running and
+// Google Chrome installed (used to render the agent's sample steps).
+// Run: npm run capture -- [light|dark]
 
 import { _electron as electron, chromium } from '@playwright/test'
 import { randomUUID } from 'node:crypto'

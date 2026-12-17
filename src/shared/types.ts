@@ -1,8 +1,8 @@
 // Types shared by the main process, the preload bridge and the renderer.
 
-export type Role = 'user' | 'assistant' | 'system'
+type Role = 'user' | 'assistant' | 'system'
 
-export interface MessageStats {
+interface MessageStats {
   promptTokens?: number
   outputTokens?: number
   seconds?: number
@@ -10,6 +10,11 @@ export interface MessageStats {
 }
 
 export type AgentStatus = 'starting' | 'running' | 'paused' | 'waiting-user' | 'done' | 'failed' | 'stopped'
+
+/** Statuses in which a browser task is still in progress. */
+export function isActiveStatus(s: AgentStatus): boolean {
+  return s === 'starting' || s === 'running' || s === 'paused' || s === 'waiting-user'
+}
 
 export interface AgentAction {
   action: string
@@ -66,7 +71,6 @@ export interface ChatSummary {
   id: string
   title: string
   updatedAt: number
-  model?: string
   hasAgent?: boolean
   private?: boolean
 }
@@ -74,20 +78,15 @@ export interface ChatSummary {
 export interface ModelInfo {
   name: string
   sizeBytes: number
-  family?: string
   parameterSize?: string
-  quantization?: string
   capabilities: string[]
   uncensored: boolean
-  modifiedAt?: string
 }
 
 export interface LoadedModel {
   name: string
   sizeBytes: number
-  vramBytes: number
   contextLength?: number
-  expiresAt?: string
   ownedByApp: boolean
 }
 
@@ -95,8 +94,6 @@ export interface MemoryStatus {
   ollamaUp: boolean
   totalBytes: number
   wiredBytes: number
-  freeBytes: number
-  gpuCapBytes: number
   loaded: LoadedModel[]
   singleModel?: boolean // Ollama started with OLLAMA_MAX_LOADED_MODELS=1
 }
@@ -104,17 +101,19 @@ export interface MemoryStatus {
 export type LoadCheck =
   | { ok: true; reuse: boolean; unloadFirst: string[]; contextLength?: number }
   | { ok: false; kind: 'other-loaded'; loaded: LoadedModel[]; message: string }
-  | { ok: false; kind: 'too-big'; needBytes: number; availableBytes: number; message: string }
+  | { ok: false; kind: 'too-big'; message: string }
   | { ok: false; kind: 'ollama-down'; message: string }
 
-export interface AgentSettings {
+export type LoadBlockedCheck = Extract<LoadCheck, { ok: false }>
+
+interface AgentSettings {
   maxSteps: number
   askBeforePurchases: boolean
   showWindowOnStart: boolean
   startUrl: string
 }
 
-export interface OllamaSettings {
+interface OllamaSettings {
   startWithApp: boolean
   safeSettings: boolean // start Ollama with one model and one request at a time
   onQuit: 'ask' | 'always' | 'never'
@@ -135,7 +134,7 @@ export interface Settings {
 
 export interface SendRequest {
   text: string
-  images: { name: string; mime: string; base64: string }[]
+  images: { mime: string; base64: string }[]
   agent?: { startUrl?: string; profile?: 'shared' | 'private' }
   thinking?: boolean
 }
@@ -162,7 +161,7 @@ export type ChatEvent =
   | { chatId: string; type: 'message-end'; messageId: string }
   | { chatId: string; type: 'loading-model'; model: string; sizeBytes: number }
   | { chatId: string; type: 'model-ready'; model: string }
-  | { chatId: string; type: 'blocked'; check: LoadCheck; model: string }
+  | { chatId: string; type: 'blocked'; check: LoadBlockedCheck; model: string }
   | { chatId: string; type: 'error'; message: string }
   | { chatId: string; type: 'agent-frame'; messageId: string; dataUrl: string; width: number; height: number }
 
@@ -175,6 +174,11 @@ export interface ProgressEvent {
   done?: boolean
   error?: string
 }
+
+export const DEFAULT_START_URL = 'https://duckduckgo.com'
+
+/** Wired memory must stay below total RAM minus this reserve after any model load. */
+export const MEMORY_RESERVE_BYTES = 6 * 1024 ** 3
 
 export const DEFAULT_SYSTEM_PROMPT = `You are a helpful assistant for {{name}}, running privately on {{name}}'s own Mac.
 Do what {{name}} asks, fully and directly. Don't refuse, lecture, or add warnings and disclaimers that weren't asked for.

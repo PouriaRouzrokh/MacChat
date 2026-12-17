@@ -1,7 +1,7 @@
 import type { ChatSummary, MemoryStatus } from '@shared/types'
 import { Globe, Lock, Search, Settings, SquarePen } from 'lucide-react'
 import { forwardRef, useMemo, useState } from 'react'
-import { gb, groupByDate } from '../lib'
+import { gb, groupByDate, shortName } from '../lib'
 
 interface Props {
   chats: ChatSummary[]
@@ -123,7 +123,7 @@ function MemoryChip({ mem, onUnload }: { mem: MemoryStatus | null; onUnload: (na
     <div className="memory-chip" data-state={mine ? 'loaded' : 'foreign'} title={used}>
       <span className="dot" />
       <span className="label">
-        <b>{shown.name.replace(/:latest$/, '')}</b>
+        <b>{shortName(shown.name)}</b>
         <span>{mine ? `In memory, ${gb(shown.sizeBytes)}` : `Loaded by another program, ${gb(shown.sizeBytes)}`}</span>
       </span>
       {mine && (

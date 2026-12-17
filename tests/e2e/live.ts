@@ -1,7 +1,7 @@
 // Live end-to-end test against a real model: one chat message, then one browser task on the stand-in
-// training module, then quit and confirm the app unloaded its model. Runs hidden on a throwaway data folder.
-// Loads ONE model; check `ollama ps` is empty first.
-// Run: npm run build && node --experimental-strip-types tests/e2e/live.ts [model]
+// training module, then quit and check the app unloaded its model. Runs hidden on a throwaway data folder.
+// Loads ONE model and refuses to start if any model is already in memory.
+// Run: npm run live -- [model]
 
 import { _electron as electron } from '@playwright/test'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -79,7 +79,9 @@ async function main() {
   // 3) Quit: the app must unload what it loaded
   await app.close()
   await new Promise((r) => setTimeout(r, 1500))
-  console.log(`after quit, in memory: ${(await ps()).join(', ') || 'nothing'}`)
+  const left = await ps()
+  if (left.length) throw new Error(`Still in memory after quit: ${left.join(', ')}`)
+  console.log('after quit, in memory: nothing')
 }
 
 main().catch(async (e) => {

@@ -49,19 +49,10 @@
   .drag {
     -webkit-app-region: drag;
   }
-  .no-drag,
   .drag button,
   .drag input,
   .drag select {
     -webkit-app-region: no-drag;
-  }
-  .sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
   }
   .selectable {
     user-select: text;
@@ -905,11 +896,6 @@
   }
   .composer-bar .spacer {
     flex: 1;
-  }
-  .composer-bar .hint {
-    margin-right: var(--s-2);
-    font-size: var(--t-xs);
-    color: var(--ink-3);
   }
   .tool {
     display: inline-flex;

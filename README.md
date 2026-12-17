@@ -39,7 +39,7 @@ A private chat app for local models on a Mac, with a browser agent you can watch
 npm install
 npm run dev        # development, with hot reload
 npm run build && npm start
-npm run dist       # unsigned "Mac Chat.app" in dist/
+npm run dist       # "Mac Chat.app" in dist/ (ad-hoc signed)
 ```
 
 Mac Chat starts Ollama when it opens. It asks Ollama to keep one model in memory and handle one request at a
@@ -50,10 +50,9 @@ Even set to Quit Ollama, it asks first if another program is using Ollama at tha
 ## Development
 
 - `npm test` runs the unit tests (memory guard, agent reply parsing).
-- `node --experimental-strip-types tests/e2e/capture.ts light` screenshots the built app with sample data. It
-  loads no model and runs hidden.
-- `node --experimental-strip-types tests/e2e/live.ts <model>` is a live run against a real model: a chat, then a
-  browser task on a local stand-in training page. It refuses to start if a model is already in memory.
+- `npm run capture -- light` screenshots the built app with sample data. It loads no model and runs hidden.
+- `npm run live -- <model>` is a live run against a real model: a chat, then a browser task on a local
+  stand-in training page. It refuses to start if a model is already in memory.
 - [`models/`](models/) has Modelfiles for the two uncensored vision models the app was first tested with.
 
 ## License

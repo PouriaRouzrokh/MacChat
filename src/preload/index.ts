@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import { contextBridge, ipcRenderer } from 'electron'
 import type {
   Chat,
   ChatEvent,
@@ -42,7 +42,7 @@ const api = {
   agent: {
     control: (id: string, cmd: 'pause' | 'resume' | 'stop' | 'show' | 'hide' | 'close', note?: string) =>
       invoke<void>('agent:control', id, cmd, note),
-    state: (id: string) => invoke<{ open: boolean; visible: boolean; windows: number }>('agent:state', id),
+    state: (id: string) => invoke<{ open: boolean; visible: boolean }>('agent:state', id),
     clearProfile: () => invoke<void>('agent:clearProfile')
   },
   models: {
@@ -58,16 +58,12 @@ const api = {
   },
   memory: { status: () => invoke<MemoryStatus>('memory:status') },
   ollama: {
-    start: () => invoke<'already' | 'started' | 'failed'>('ollama:start'),
     restartSafely: () => invoke<{ ok: boolean; message: string }>('ollama:restartSafely')
   },
-  // Only answers in test capture mode (MACCHAT_CAPTURE=1).
-  debug: { agentCapture: (url: string) => invoke<string[]>('debug:agentCapture', url) },
   app: {
-    info: () => invoke<{ dataPath: string; version: string }>('app:info'),
+    info: () => invoke<{ dataPath: string }>('app:info'),
     openDataFolder: () => invoke<void>('app:openDataFolder'),
     openExternal: (url: string) => invoke<void>('app:openExternal', url),
-    pathForFile: (f: File) => webUtils.getPathForFile(f),
     contextMenu: (items: { id: string; label?: string; type?: 'separator' }[]) => invoke<string | null>('menu:popup', items)
   },
   on: {

@@ -1,7 +1,7 @@
-import type { Message } from '@shared/types'
+import { isActiveStatus, type Message } from '@shared/types'
 import { Check, ChevronRight, Copy, Globe, Pencil, RefreshCw, TriangleAlert } from 'lucide-react'
-import { memo, useState } from 'react'
-import { chatFileUrl, statusText } from '../lib'
+import { useState } from 'react'
+import { chatFileUrl, shortName, statusText } from '../lib'
 import { Markdown } from './Markdown'
 
 interface Props {
@@ -33,7 +33,7 @@ function CopyButton({ text }: { text: string }) {
   )
 }
 
-export const MessageView = memo(function MessageView({ chatId, msg, isLast, streaming, onRegenerate, onEdit, onOpenAgent }: Props) {
+export function MessageView({ chatId, msg, isLast, streaming, onRegenerate, onEdit, onOpenAgent }: Props) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(msg.content)
 
@@ -108,7 +108,7 @@ export const MessageView = memo(function MessageView({ chatId, msg, isLast, stre
 
   if (msg.agent) {
     const run = msg.agent
-    const active = ['starting', 'running', 'paused', 'waiting-user'].includes(run.status)
+    const active = isActiveStatus(run.status)
     return (
       <article className="msg msg-agent">
         <div className="agent-card">
@@ -116,7 +116,7 @@ export const MessageView = memo(function MessageView({ chatId, msg, isLast, stre
           <div className="task">{run.task}</div>
           <div className="state">
             <span>{statusText(run)}</span>
-            {msg.model && <span>{msg.model.replace(/:latest$/, '')}</span>}
+            {msg.model && <span>{shortName(msg.model)}</span>}
           </div>
           {run.summary && !active && (
             <div className="summary">
@@ -167,7 +167,7 @@ export const MessageView = memo(function MessageView({ chatId, msg, isLast, stre
             </button>
           )}
           <span className="msg-meta">
-            {msg.model && <span>{msg.model.replace(/:latest$/, '')}</span>}
+            {msg.model && <span>{shortName(msg.model)}</span>}
             {msg.stats?.tokensPerSecond && <span>{msg.stats.tokensPerSecond} tokens/s</span>}
             {msg.stats?.seconds && <span>{msg.stats.seconds} s</span>}
           </span>
@@ -175,4 +175,4 @@ export const MessageView = memo(function MessageView({ chatId, msg, isLast, stre
       )}
     </article>
   )
-})
+}

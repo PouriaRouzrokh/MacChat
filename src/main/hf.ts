@@ -9,12 +9,12 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { HFFile, HFImportRequest, ProgressEvent } from '../shared/types'
 import * as ollama from './ollama'
+import { ollamaBinary } from './ollamaApp'
 import { dataRoot } from './store'
 
 type Emit = (p: ProgressEvent) => void
 
 const REPO_RE = /^[A-Za-z0-9][\w.-]*\/[\w.-]+$/
-const OLLAMA_BINS = ['/opt/homebrew/bin/ollama', '/usr/local/bin/ollama', '/Applications/Ollama.app/Contents/Resources/ollama']
 
 export async function listHFFiles(repo: string): Promise<HFFile[]> {
   if (!REPO_RE.test(repo)) throw new Error('Use the form owner/repo, for example huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF.')
@@ -35,7 +35,7 @@ export function guessChatFormat(repo: string): HFImportRequest['chatFormat'] {
   return 'auto'
 }
 
-export function buildModelfile(modelPath: string, projectorPath: string | undefined, format: HFImportRequest['chatFormat']): string {
+function buildModelfile(modelPath: string, projectorPath: string | undefined, format: HFImportRequest['chatFormat']): string {
   const lines = [`FROM ${modelPath}`]
   if (projectorPath) lines.push(`FROM ${projectorPath}`)
   if (format !== 'auto') {
@@ -66,7 +66,7 @@ async function download(url: string, dest: string, label: string, id: string, em
 }
 
 function ollamaBin(): string {
-  const bin = OLLAMA_BINS.find((b) => existsSync(b))
+  const bin = ollamaBinary()
   if (!bin) throw new Error('Couldn’t find the ollama command. Install Ollama from ollama.com.')
   return bin
 }

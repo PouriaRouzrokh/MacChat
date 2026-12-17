@@ -1,7 +1,7 @@
-import { DEFAULT_SYSTEM_PROMPT, type HFFile, type HFImportRequest, type MemoryStatus, type ModelInfo, type ProgressEvent, type Settings } from '@shared/types'
+import { DEFAULT_START_URL, DEFAULT_SYSTEM_PROMPT, MEMORY_RESERVE_BYTES, type HFFile, type HFImportRequest, type MemoryStatus, type ModelInfo, type ProgressEvent, type Settings } from '@shared/types'
 import { Boxes, Globe, MemoryStick, ShieldCheck, UserRound } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { api, gb, shortName } from '../lib'
+import { api, cleanError, gb, shortName } from '../lib'
 import { Confirm, Sheet } from './Dialogs'
 import { Badges } from './ModelPicker'
 
@@ -109,7 +109,7 @@ function General({ settings, onChange }: Props) {
   )
 }
 
-function Models({ models, refreshModels, mem, jobs, settings }: Props) {
+function Models({ models, refreshModels, mem, jobs }: Props) {
   const [lib, setLib] = useState('')
   const [repo, setRepo] = useState('')
   const [files, setFiles] = useState<HFFile[] | null>(null)
@@ -139,7 +139,7 @@ function Models({ models, refreshModels, mem, jobs, settings }: Props) {
       setName(`${base}:${(preferred?.name.match(/(i?q\d[\w]*)\.gguf$/i)?.[1] ?? 'latest').toLowerCase()}`)
       setFormat(await api().models.hfGuess(r))
     } catch (e) {
-      setHfError((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
+      setHfError(cleanError(e))
     }
   }
 
@@ -162,7 +162,7 @@ function Models({ models, refreshModels, mem, jobs, settings }: Props) {
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginRight: 10, color: 'var(--ink-2)' }} title="Mark as uncensored">
                   <input
                     type="checkbox"
-                    checked={settings.modelFlags[m.name]?.uncensored ?? m.uncensored}
+                    checked={m.uncensored}
                     onChange={async (e) => {
                       await api().models.setFlag(m.name, e.target.checked)
                       refreshModels()
@@ -192,7 +192,7 @@ function Models({ models, refreshModels, mem, jobs, settings }: Props) {
             setLib('')
             refreshModels()
           } catch (err) {
-            setLibError((err as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
+            setLibError(cleanError(err))
           }
         }}
       >
@@ -266,7 +266,7 @@ function Models({ models, refreshModels, mem, jobs, settings }: Props) {
                   setRepo('')
                   refreshModels()
                 } catch (err) {
-                  setHfError((err as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
+                  setHfError(cleanError(err))
                 }
               }}
             >
@@ -324,7 +324,7 @@ function Memory({ settings, onChange, mem }: Props) {
         <div className="field">
           <span className="label">Locked memory</span>
           <div className="meter-row">
-            <meter min={0} max={mem.totalBytes} low={mem.totalBytes * 0.6} high={mem.totalBytes - 6 * 1024 ** 3} optimum={0} value={mem.wiredBytes} />
+            <meter min={0} max={mem.totalBytes} low={mem.totalBytes * 0.6} high={mem.totalBytes - MEMORY_RESERVE_BYTES} optimum={0} value={mem.wiredBytes} />
             <span className="num">
               {gb(mem.wiredBytes)} of {gb(mem.totalBytes)}
             </span>
@@ -454,7 +454,7 @@ function Agent({ settings, onChange }: Props) {
       <h2>Browser agent</h2>
       <div className="field">
         <label htmlFor="start">Start page</label>
-        <input id="start" type="url" defaultValue={a.startUrl} onBlur={(e) => onChange({ agent: { ...a, startUrl: e.target.value.trim() || 'https://duckduckgo.com' } })} />
+        <input id="start" type="url" defaultValue={a.startUrl} onBlur={(e) => onChange({ agent: { ...a, startUrl: e.target.value.trim() || DEFAULT_START_URL } })} />
         <p className="help">Where a new browser task begins, unless you give a start page in the composer.</p>
       </div>
       <div className="field">
@@ -501,7 +501,7 @@ function Agent({ settings, onChange }: Props) {
 }
 
 function Privacy({ onDeleteAllChats }: Props) {
-  const [info, setInfo] = useState<{ dataPath: string; version: string } | null>(null)
+  const [info, setInfo] = useState<{ dataPath: string } | null>(null)
   const [confirm, setConfirm] = useState(false)
   useEffect(() => {
     void api().app.info().then(setInfo)

@@ -2,6 +2,11 @@ import type { AgentRun, ChatSummary, MemoryStatus, ModelInfo } from '@shared/typ
 
 export const api = () => window.mac
 
+/** An IPC error's message without Electron's "Error invoking remote method" prefix. */
+export function cleanError(e: unknown): string {
+  return (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+}
+
 export function gb(bytes: number): string {
   const v = bytes / 1024 ** 3
   return `${v >= 10 ? v.toFixed(0) : v.toFixed(1)} GB`

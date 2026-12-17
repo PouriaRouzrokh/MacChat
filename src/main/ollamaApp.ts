@@ -9,8 +9,13 @@ import * as ollama from './ollama'
 
 const run = promisify(execFile)
 const APP = '/Applications/Ollama.app'
-const BINS = ['/opt/homebrew/bin/ollama', '/usr/local/bin/ollama']
-export const SAFE_ENV = { OLLAMA_MAX_LOADED_MODELS: '1', OLLAMA_NUM_PARALLEL: '1' }
+const BINS = ['/opt/homebrew/bin/ollama', '/usr/local/bin/ollama', `${APP}/Contents/Resources/ollama`]
+
+/** Path of the ollama command-line tool, or undefined if Ollama isn't installed. */
+export function ollamaBinary(): string | undefined {
+  return BINS.find((b) => existsSync(b))
+}
+const SAFE_ENV = { OLLAMA_MAX_LOADED_MODELS: '1', OLLAMA_NUM_PARALLEL: '1' }
 
 async function waitUp(up: boolean, ms: number): Promise<boolean> {
   const end = Date.now() + ms
@@ -26,13 +31,17 @@ async function setSafeEnv(): Promise<void> {
   for (const [k, v] of Object.entries(SAFE_ENV)) await run('/bin/launchctl', ['setenv', k, v]).catch(() => undefined)
 }
 
+/**
+ * Start Ollama if it isn't answering. With `safe`, the one-model settings are set first. A server that is
+ * already running is left as it is ('already'); use restartSafely() to apply the settings to it.
+ */
 export async function ensureRunning(safe: boolean): Promise<'already' | 'started' | 'failed'> {
   if (await ollama.isUp()) return 'already'
   if (safe) await setSafeEnv()
   if (existsSync(APP)) {
     await run('/usr/bin/open', ['-g', '-a', APP]).catch(() => undefined)
   } else {
-    const bin = BINS.find((b) => existsSync(b))
+    const bin = ollamaBinary()
     if (!bin) return 'failed'
     const child = spawn(bin, ['serve'], { detached: true, stdio: 'ignore', env: { ...process.env, ...(safe ? SAFE_ENV : {}) } })
     child.unref()
@@ -64,6 +73,10 @@ export async function othersUsing(ownedModels: Set<string>): Promise<string[]> {
   return [...new Set(found)]
 }
 
+/**
+ * Quit the Ollama app and any `ollama serve` process (including one started in a terminal).
+ * Resolves true once the server has stopped answering, within 8 s.
+ */
 export async function quit(): Promise<boolean> {
   await run('/usr/bin/pkill', ['-x', 'Ollama']).catch(() => undefined)
   await run('/usr/bin/pkill', ['-f', 'Ollama.app/Contents/Resources/ollama serve']).catch(() => undefined)

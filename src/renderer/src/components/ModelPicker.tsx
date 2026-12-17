@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { gb, modelLoadState, shortName } from '../lib'
 
-export function Badges({ model, mem, compact }: { model: ModelInfo; mem?: MemoryStatus | null; compact?: boolean }) {
+export function Badges({ model, mem }: { model: ModelInfo; mem?: MemoryStatus | null }) {
   const state = mem ? modelLoadState(model.name, mem) : 'idle'
   return (
     <span className="badges">
@@ -20,12 +20,12 @@ export function Badges({ model, mem, compact }: { model: ModelInfo; mem?: Memory
           <Eye /> Vision
         </span>
       )}
-      {!compact && model.capabilities.includes('thinking') && (
+      {model.capabilities.includes('thinking') && (
         <span className="badge">
           <Brain /> Thinking
         </span>
       )}
-      {!compact && model.capabilities.includes('tools') && (
+      {model.capabilities.includes('tools') && (
         <span className="badge">
           <Wrench /> Tools
         </span>

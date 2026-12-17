@@ -1,4 +1,4 @@
-import type { Chat, ChatEvent, ChatSummary, LoadCheck, MemoryStatus, ModelInfo, ProgressEvent, SendRequest, Settings } from '@shared/types'
+import { isActiveStatus, type Chat, type ChatEvent, type ChatSummary, type LoadBlockedCheck, type MemoryStatus, type ModelInfo, type ProgressEvent, type SendRequest, type Settings } from '@shared/types'
 import { Globe, Image as ImageIcon, LockOpen, PanelLeft, PanelRight, ShieldCheck } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AgentPanel } from './components/AgentPanel'
@@ -8,10 +8,9 @@ import { MessageView } from './components/MessageView'
 import { ModelPicker } from './components/ModelPicker'
 import { SettingsDialog, type SettingsTab } from './components/SettingsDialog'
 import { Sidebar } from './components/Sidebar'
-import { api, gb, shortName } from './lib'
+import { api, cleanError, gb, shortName } from './lib'
 
 type Frame = { dataUrl: string; width: number; height: number }
-const clean = (e: unknown) => (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 
 export default function App() {
   const [settings, setSettings] = useState<Settings | null>(null)
@@ -23,13 +22,13 @@ export default function App() {
   const [streaming, setStreaming] = useState<Record<string, boolean>>({})
   const [loading, setLoading] = useState<{ chatId: string; model: string; sizeBytes: number } | null>(null)
   const [frames, setFrames] = useState<Record<string, Frame>>({})
-  const [browser, setBrowser] = useState({ open: false, visible: false, windows: 0 })
+  const [browser, setBrowser] = useState({ open: false, visible: false })
   const [agentOpen, setAgentOpen] = useState(true)
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [tab, setTab] = useState<SettingsTab>('general')
   const [jobs, setJobs] = useState<ProgressEvent[]>([])
-  const [blocked, setBlocked] = useState<{ chatId: string; model: string; check: Extract<LoadCheck, { ok: false }> } | null>(null)
+  const [blocked, setBlocked] = useState<{ chatId: string; model: string; check: LoadBlockedCheck } | null>(null)
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null)
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -79,8 +78,7 @@ export default function App() {
       })
     ]
     return () => offs.forEach((off) => off())
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, []) // subscribe once; the handlers only use refs and stable setters
 
   // ---------- theme ----------
   useEffect(() => {
@@ -133,7 +131,7 @@ export default function App() {
       case 'blocked':
         setLoading(null)
         setStreaming((s) => ({ ...s, [e.chatId]: false }))
-        if (!e.check.ok) setBlocked({ chatId: e.chatId, model: e.model, check: e.check })
+        setBlocked({ chatId: e.chatId, model: e.model, check: e.check })
         break
       case 'error':
         setLoading(null)
@@ -144,8 +142,7 @@ export default function App() {
         setFrames((f) => ({ ...f, [e.chatId]: { dataUrl: e.dataUrl, width: e.width, height: e.height } }))
         break
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, []) // stable: reads the active chat through activeRef
 
   // ---------- selecting chats ----------
   const selectChat = useCallback(async (id: string | null) => {
@@ -166,7 +163,7 @@ export default function App() {
 
   useEffect(() => {
     if (!activeId) {
-      setBrowser({ open: false, visible: false, windows: 0 })
+      setBrowser({ open: false, visible: false })
       return
     }
     const tick = () => api().agent.state(activeId).then(setBrowser, () => undefined)
@@ -190,7 +187,7 @@ export default function App() {
 
   const model = models.find((m) => m.name === (chat?.model ?? settings?.defaultModel))
   const agentMsg = useMemo(() => [...(chat?.messages ?? [])].reverse().find((m) => m.agent), [chat])
-  const agentRunning = !!agentMsg && ['starting', 'running', 'paused', 'waiting-user'].includes(agentMsg.agent!.status)
+  const agentRunning = !!agentMsg && isActiveStatus(agentMsg.agent!.status)
   const busy = !!(activeId && streaming[activeId]) || (loading?.chatId === activeId && !!loading)
 
   // Open the panel when a new task starts in this chat.
@@ -209,7 +206,6 @@ export default function App() {
       const c = await api().chats.create({})
       id = c.id
       await selectChat(id)
-      if (model) await api().chats.setModel(id, model.name)
     }
     stick.current = true
     setNotice(null)
@@ -218,8 +214,10 @@ export default function App() {
   }
 
   const chooseModel = async (name: string) => {
-    if (activeId) setChat(await api().chats.setModel(activeId, name))
-    await updateSettings({ defaultModel: name })
+    if (activeId) {
+      setChat(await api().chats.setModel(activeId, name)) // also remembers it as the default
+      setSettings(await api().settings.get())
+    } else await updateSettings({ defaultModel: name })
   }
 
   const deleteChat = (id: string) => {
@@ -282,9 +280,9 @@ export default function App() {
         onSelect={(id) => void selectChat(id)}
         onNew={() => void newChat(false)}
         onRename={async (id, title) => {
-          await api().chats.rename(id, title)
+          const renamed = await api().chats.rename(id, title)
           void refreshChats()
-          if (id === activeId) setChat(await api().chats.get(id))
+          if (id === activeId && renamed) setChat(renamed)
         }}
         onContext={chatContext}
         renamingId={renamingId}
@@ -355,8 +353,8 @@ export default function App() {
                     msg={m}
                     isLast={i === chat!.messages.length - 1}
                     streaming={!!streaming[chat!.id]}
-                    onRegenerate={() => void api().chat.regenerate(chat!.id).catch((e) => setNotice(clean(e)))}
-                    onEdit={(t) => void api().chat.edit(chat!.id, m.id, t).catch((e) => setNotice(clean(e)))}
+                    onRegenerate={() => void api().chat.regenerate(chat!.id).catch((e) => setNotice(cleanError(e)))}
+                    onEdit={(t) => void api().chat.edit(chat!.id, m.id, t).catch((e) => setNotice(cleanError(e)))}
                     onOpenAgent={() => setAgentOpen(true)}
                   />
                 ))}

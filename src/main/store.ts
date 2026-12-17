@@ -10,8 +10,8 @@ import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promise
 import { join } from 'node:path'
 import type { Chat, ChatSummary } from '../shared/types'
 
-export const ID_RE = /^[a-f0-9-]{36}$/
-export const FILE_RE = /^[A-Za-z0-9._-]{1,120}$/
+const ID_RE = /^[a-f0-9-]{36}$/
+const FILE_RE = /^[A-Za-z0-9._-]{1,120}$/
 
 const privateChats = new Map<string, Chat>()
 // One live object per chat, so the agent loop, streaming and renames all edit the same chat.
@@ -19,12 +19,8 @@ const cache = new Map<string, Chat>()
 
 export const dataRoot = () => app.getPath('userData')
 const chatsRoot = () => join(dataRoot(), 'chats')
-export const chatDir = (id: string) => join(chatsRoot(), id)
+const chatDir = (id: string) => join(chatsRoot(), id)
 const filesDir = (id: string) => join(chatDir(id), 'files')
-
-export function isPrivate(id: string): boolean {
-  return privateChats.has(id)
-}
 
 export async function createChat(opts: { private?: boolean; model?: string } = {}): Promise<Chat> {
   const now = Date.now()
@@ -59,7 +55,6 @@ function summary(c: Chat): ChatSummary {
     id: c.id,
     title: c.title,
     updatedAt: c.updatedAt,
-    model: c.model,
     hasAgent: c.messages.some((m) => m.agent),
     private: c.private
   }
