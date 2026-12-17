@@ -47,6 +47,11 @@ export async function listModels(): Promise<ModelInfo[]> {
   )
 }
 
+/** The models this app loaded itself (live set). */
+export function ownedSet(): Set<string> {
+  return owned
+}
+
 export function memoryStatus(): Promise<MemoryStatus> {
   return getStatus(owned)
 }

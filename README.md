@@ -42,15 +42,10 @@ npm run build && npm start
 npm run dist       # unsigned "Mac Chat.app" in dist/
 ```
 
-For extra safety when several programs share Ollama, start it with one model at a time:
-
-```sh
-launchctl setenv OLLAMA_MAX_LOADED_MODELS 1
-launchctl setenv OLLAMA_NUM_PARALLEL 1
-# then quit and reopen Ollama
-```
-
-These settings reset when the Mac restarts. Settings → Memory shows whether they're on.
+Mac Chat starts Ollama when it opens. It asks Ollama to keep one model in memory and handle one request at a
+time, so two programs sharing Ollama can never stack models. When you quit, Mac Chat unloads its model and asks
+whether to quit Ollama too. You can set this in Settings → Memory to Ask me, Quit Ollama or Leave it running.
+Even set to Quit Ollama, it asks first if another program is using Ollama at that moment.
 
 ## Development
 
@@ -63,4 +58,4 @@ These settings reset when the Mac restarts. Settings → Memory shows whether th
 
 ## License
 
-No license yet. All rights reserved for now.
+[MIT](LICENSE)

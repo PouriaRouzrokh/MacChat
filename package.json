@@ -5,8 +5,7 @@
   "description": "A private chat app for local Ollama models, with a browser agent you can watch and take over.",
   "main": "./out/main/index.js",
   "author": "Pouria Rouzrokh",
-  "license": "UNLICENSED",
-  "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "electron-vite dev",
@@ -45,7 +44,15 @@
   "build": {
     "appId": "com.pouriarouzrokh.macchat",
     "productName": "Mac Chat",
-    "files": ["out/**/*", "package.json"],
-    "mac": { "category": "public.app-category.productivity", "target": ["dir"] }
+    "files": [
+      "out/**/*",
+      "package.json"
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "target": [
+        "dir"
+      ]
+    }
   }
 }

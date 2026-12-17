@@ -12,6 +12,7 @@ export const DEFAULTS: Settings = {
   thinking: false,
   theme: 'system',
   agent: { maxSteps: 40, askBeforePurchases: true, showWindowOnStart: false, startUrl: 'https://duckduckgo.com' },
+  ollama: { startWithApp: true, safeSettings: true, onQuit: 'ask' },
   modelFlags: {}
 }
 
@@ -26,13 +27,25 @@ export function getSettings(): Settings {
   } catch {
     saved = {}
   }
-  current = { ...DEFAULTS, ...saved, agent: { ...DEFAULTS.agent, ...(saved.agent ?? {}) }, modelFlags: saved.modelFlags ?? {} }
+  current = {
+    ...DEFAULTS,
+    ...saved,
+    agent: { ...DEFAULTS.agent, ...(saved.agent ?? {}) },
+    ollama: { ...DEFAULTS.ollama, ...(saved.ollama ?? {}) },
+    modelFlags: saved.modelFlags ?? {}
+  }
   return current
 }
 
 export async function updateSettings(patch: Partial<Settings>): Promise<Settings> {
   const s = getSettings()
-  current = { ...s, ...patch, agent: { ...s.agent, ...(patch.agent ?? {}) }, modelFlags: patch.modelFlags ?? s.modelFlags }
+  current = {
+    ...s,
+    ...patch,
+    agent: { ...s.agent, ...(patch.agent ?? {}) },
+    ollama: { ...s.ollama, ...(patch.ollama ?? {}) },
+    modelFlags: patch.modelFlags ?? s.modelFlags
+  }
   const tmp = file() + '.tmp'
   await writeFile(tmp, JSON.stringify(current, null, 2))
   await rename(tmp, file())

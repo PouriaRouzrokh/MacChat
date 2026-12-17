@@ -332,19 +332,7 @@ function Memory({ settings, onChange, mem }: Props) {
           <p className="help">Model weights are locked in memory and macOS can’t move them to disk. Mac Chat refuses any load that would leave less than 6 GB for the system, and it never stacks a second model on top of another.</p>
         </div>
       )}
-      {mem && (
-        <div className="field">
-          <span className="label">Ollama safety setting</span>
-          {mem.singleModel === false ? (
-            <p style={{ margin: '5px 0', color: 'var(--amber)', lineHeight: 1.5 }}>
-              Ollama is running without its one-model-at-a-time setting, which resets when the Mac restarts. Mac Chat still won’t stack models, but other programs could. To turn it back on, run{' '}
-              <code className="selectable">launchctl setenv OLLAMA_MAX_LOADED_MODELS 1</code> and <code className="selectable">launchctl setenv OLLAMA_NUM_PARALLEL 1</code> in Terminal, then quit and reopen Ollama.
-            </p>
-          ) : (
-            <p style={{ margin: '5px 0', lineHeight: 1.5 }}>{mem.singleModel ? 'On: Ollama keeps one model in memory at a time, whoever asks.' : 'Unknown: couldn’t read Ollama’s log.'}</p>
-          )}
-        </div>
-      )}
+      <OllamaControls settings={settings} onChange={onChange} mem={mem} />
       <div className="field">
         <span className="label">In memory now</span>
         <div>
@@ -394,6 +382,65 @@ function Memory({ settings, onChange, mem }: Props) {
       >
         <p>{warn} was loaded by something else on this Mac, such as another Claude session. Unloading it interrupts that work; it reloads the next time it’s used.</p>
       </Confirm>
+    </>
+  )
+}
+
+function OllamaControls({ settings, onChange, mem }: Pick<Props, 'settings' | 'onChange' | 'mem'>) {
+  const o = settings.ollama
+  const [msg, setMsg] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  return (
+    <>
+      <div className="field">
+        <span className="label">Start Ollama with Mac Chat</span>
+        <Switch label="Start Ollama with Mac Chat" checked={o.startWithApp} onChange={(v) => onChange({ ollama: { ...o, startWithApp: v } })} />
+        <p className="help">If Ollama isn’t running when Mac Chat opens, Mac Chat starts it.</p>
+      </div>
+      <div className="field">
+        <span className="label">One model at a time</span>
+        <div>
+          <Switch label="Start Ollama with one model at a time" checked={o.safeSettings} onChange={(v) => onChange({ ollama: { ...o, safeSettings: v } })} />
+          {mem?.singleModel === false && (
+            <div style={{ marginTop: 8 }}>
+              <p style={{ margin: '0 0 8px', color: 'var(--amber)', lineHeight: 1.5 }}>The Ollama running now was started without it.</p>
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true)
+                  const r = await api().ollama.restartSafely()
+                  setMsg(r.message)
+                  setBusy(false)
+                }}
+              >
+                {busy ? 'Restarting Ollama…' : 'Restart Ollama with it'}
+              </button>
+            </div>
+          )}
+          {mem?.singleModel === true && <p className="help" style={{ margin: '6px 0 0' }}>On now: Ollama keeps one model in memory and answers one request at a time, whoever asks.</p>}
+          {msg && <p className="help" style={{ margin: '6px 0 0' }}>{msg}</p>}
+        </div>
+        <p className="help">When Mac Chat starts Ollama, it asks Ollama to keep one model in memory and handle one request at a time, so two programs can never stack models. Restarting is refused while anything is using Ollama.</p>
+      </div>
+      <div className="field">
+        <span className="label">When Mac Chat quits</span>
+        <span className="segmented" role="group" aria-label="When Mac Chat quits">
+          {(
+            [
+              ['ask', 'Ask me'],
+              ['always', 'Quit Ollama'],
+              ['never', 'Leave it running']
+            ] as const
+          ).map(([v, label]) => (
+            <button key={v} type="button" aria-pressed={o.onQuit === v} onClick={() => onChange({ ollama: { ...o, onQuit: v } })}>
+              {label}
+            </button>
+          ))}
+        </span>
+        <p className="help">Mac Chat always unloads its own model when it quits. Even set to Quit Ollama, it asks first if another program is using Ollama at that moment.</p>
+      </div>
     </>
   )
 }

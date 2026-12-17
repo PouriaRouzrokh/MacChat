@@ -388,6 +388,20 @@
     align-items: center;
     gap: var(--s-1);
   }
+  .banner {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: var(--s-3);
+    padding: var(--s-2) var(--s-4);
+    background: var(--amber-soft);
+    border-bottom: 1px solid var(--line);
+    color: var(--ink);
+  }
+  .banner span {
+    flex: 1;
+    min-width: 0;
+  }
   .scroller {
     flex: 1;
     overflow-y: auto;
@@ -1454,6 +1468,9 @@
   .switch input:focus-visible + span {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
+  }
+  .field .segmented {
+    justify-self: start;
   }
   .segmented {
     display: inline-flex;

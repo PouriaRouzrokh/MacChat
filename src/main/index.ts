@@ -1,11 +1,12 @@
-import { app, BrowserWindow, ipcMain, Menu, net, protocol, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell } from 'electron'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { HFImportRequest, ProgressEvent, SendRequest, Settings } from '../shared/types'
 import { clearSharedProfile } from './agent/browser'
 import * as chat from './chat'
 import { guessChatFormat, importFromHF, listHFFiles, pullFromLibrary } from './hf'
-import { listModels, memoryStatus, unloadModel, unloadOwned } from './models'
+import { listModels, memoryStatus, ownedSet, unloadModel, unloadOwned } from './models'
+import * as ollamaApp from './ollamaApp'
 import * as ollama from './ollama'
 import { getSettings, updateSettings } from './settings'
 import * as store from './store'
@@ -221,6 +222,9 @@ function registerIpc(): void {
     })
   }
 
+  handle('ollama:start', async () => ollamaApp.ensureRunning(getSettings().ollama.safeSettings))
+  handle('ollama:restartSafely', () => ollamaApp.restartSafely(ownedSet()))
+
   handle('memory:status', () => memoryStatus())
   handle('app:info', () => ({ dataPath: store.dataRoot(), version: app.getVersion() }))
   handle('app:openDataFolder', () => shell.openPath(store.dataRoot()))
@@ -241,21 +245,54 @@ app.whenReady().then(() => {
   registerIpc()
   buildMenu()
   createWindow()
+  // Start Ollama with the app (never in test capture mode, which must not touch the real Ollama).
+  if (!CAPTURE && getSettings().ollama.startWithApp) {
+    void ollamaApp.ensureRunning(getSettings().ollama.safeSettings).then(() => memoryStatus().then((m) => send('memory', m), () => undefined))
+  }
   setInterval(() => {
     if (win && win.isVisible()) memoryStatus().then((m) => send('memory', m), () => undefined)
   }, 5000)
 })
 
-// Quit cleanly: stop agents, close their windows, and unload every model this app loaded.
+// Quit cleanly: stop agents, close their windows, unload every model this app loaded, then decide about
+// Ollama itself (ask, always, never). Ollama is never quit silently while another program is using it.
+async function decideOllamaOnQuit(): Promise<void> {
+  if (CAPTURE || !(await ollama.isUp())) return
+  const mode = getSettings().ollama.onQuit
+  if (mode === 'never') return
+  const others = await ollamaApp.othersUsing(ownedSet())
+  if (mode === 'always' && !others.length) {
+    await ollamaApp.quit()
+    return
+  }
+  const { response, checkboxChecked } = await dialog.showMessageBox({
+    type: 'question',
+    message: 'Quit Ollama too?',
+    detail: others.length
+      ? `Something else is using Ollama right now: ${others.join(', ')}. Quitting Ollama will interrupt it.`
+      : 'Ollama can keep running in the menu bar for other apps. Quitting it frees the memory it uses.',
+    buttons: ['Quit Ollama', 'Leave It Running'],
+    defaultId: others.length ? 1 : 0,
+    cancelId: 1,
+    checkboxLabel: others.length ? undefined : 'Remember my choice',
+    checkboxChecked: false
+  })
+  if (checkboxChecked) await updateSettings({ ollama: { ...getSettings().ollama, onQuit: response === 0 ? 'always' : 'never' } })
+  if (response === 0) await ollamaApp.quit()
+}
+
 let cleaned = false
 app.on('before-quit', (e) => {
   if (cleaned) return
   e.preventDefault()
   const timeout = new Promise((r) => setTimeout(r, 8000))
-  void Promise.race([Promise.allSettled([chat.shutdown(), unloadOwned()]), timeout]).finally(() => {
-    cleaned = true
-    app.quit()
-  })
+  void Promise.race([Promise.allSettled([chat.shutdown(), unloadOwned()]), timeout])
+    .then(() => decideOllamaOnQuit())
+    .catch(() => undefined)
+    .finally(() => {
+      cleaned = true
+      app.quit()
+    })
 })
 
 app.on('window-all-closed', () => app.quit())

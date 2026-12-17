@@ -57,6 +57,10 @@ const api = {
     cancelJob: (id: string) => invoke<void>('jobs:cancel', id)
   },
   memory: { status: () => invoke<MemoryStatus>('memory:status') },
+  ollama: {
+    start: () => invoke<'already' | 'started' | 'failed'>('ollama:start'),
+    restartSafely: () => invoke<{ ok: boolean; message: string }>('ollama:restartSafely')
+  },
   // Only answers in test capture mode (MACCHAT_CAPTURE=1).
   debug: { agentCapture: (url: string) => invoke<string[]>('debug:agentCapture', url) },
   app: {

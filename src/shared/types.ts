@@ -114,6 +114,12 @@ export interface AgentSettings {
   startUrl: string
 }
 
+export interface OllamaSettings {
+  startWithApp: boolean
+  safeSettings: boolean // start Ollama with one model and one request at a time
+  onQuit: 'ask' | 'always' | 'never'
+}
+
 export interface Settings {
   userName: string
   systemPrompt: string
@@ -123,6 +129,7 @@ export interface Settings {
   thinking: boolean
   theme: 'system' | 'light' | 'dark'
   agent: AgentSettings
+  ollama: OllamaSettings
   modelFlags: Record<string, { uncensored?: boolean }>
 }
 

@@ -33,6 +33,8 @@ export default function App() {
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null)
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [safetyDismissed, setSafetyDismissed] = useState(false)
+  const [safetyBusy, setSafetyBusy] = useState(false)
   const searchRef = useRef<HTMLInputElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
@@ -310,6 +312,29 @@ export default function App() {
           </div>
         </header>
 
+        {mem?.ollamaUp && mem.singleModel === false && settings.ollama.safeSettings && !safetyDismissed && (
+          <div className="banner" role="status">
+            <span>Ollama is running without its one-model-at-a-time setting, so another program could load a second model.</span>
+            <button
+              type="button"
+              className="btn"
+              disabled={safetyBusy || mem.loaded.length > 0}
+              title={mem.loaded.length ? 'Wait until no model is in memory' : undefined}
+              onClick={async () => {
+                setSafetyBusy(true)
+                const r = await api().ollama.restartSafely()
+                setSafetyBusy(false)
+                if (!r.ok) setNotice(r.message)
+                setMem(await api().memory.status())
+              }}
+            >
+              {safetyBusy ? 'Restarting…' : mem.loaded.length ? 'Restart when idle' : 'Restart Ollama safely'}
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={() => setSafetyDismissed(true)}>
+              Not now
+            </button>
+          </div>
+        )}
         <div
           className="scroller"
           ref={scroller}

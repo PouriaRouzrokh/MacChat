@@ -165,6 +165,9 @@ async function main() {
   await win.click('.settings-nav button:has-text("Memory")')
   await win.waitForTimeout(400)
   await shot('8-memory')
+  await win.locator('.settings-body').evaluate((el) => (el.scrollTop = el.scrollHeight))
+  await win.waitForTimeout(200)
+  await shot('9-memory-bottom')
   await app.close()
   console.log('saved screenshots to', OUT)
 }
