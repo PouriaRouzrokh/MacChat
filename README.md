@@ -44,7 +44,7 @@ A private chat app for local models on a Mac, with a browser agent you can watch
 npm install
 npm run dev        # development, with hot reload
 npm run build && npm start
-npm run dist       # "Mac Chat.app" in dist/ (ad-hoc signed)
+npm run dist       # "Mac Chat.app" in dist.noindex/ (ad-hoc signed)
 ```
 
 Mac Chat starts Ollama when it opens. It asks Ollama to keep one model in memory and handle one request at a

@@ -45,6 +45,9 @@
   "build": {
     "appId": "com.pouriarouzrokh.macchat",
     "productName": "Mac Chat",
+    "directories": {
+      "output": "dist.noindex"
+    },
     "files": [
       "out/**/*",
       "package.json"
