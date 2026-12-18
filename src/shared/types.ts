@@ -45,6 +45,7 @@ export interface AgentRun {
   steps: AgentStep[]
   summary?: string
   question?: string // set while waiting for the user
+  questionId?: string // the thread message that asks it, whose choices answer it
   startUrl: string
   profile: 'shared' | 'private'
   resultId?: string // the thread message with the final summary (absent in runs from before Mac Chat 1.1)
@@ -63,6 +64,7 @@ export interface Message {
   error?: string
   agent?: AgentRun
   agentId?: string // set on messages exchanged with a browser task: the id of its task message
+  choices?: string[] // answers the agent offered with its question, shown as buttons
 }
 
 export interface Chat {

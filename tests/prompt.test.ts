@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addNote, agentInstructions, clickPoint, parseAction, stepPrompt, toFraction } from '../src/main/agent/prompt'
+import { addNote, agentInstructions, clickPoint, parseAction, readChoices, stepPrompt, toFraction } from '../src/main/agent/prompt'
 
 describe('parseAction', () => {
   it('reads a plain JSON reply', () => {
@@ -125,5 +125,29 @@ describe('agentInstructions', () => {
     expect(t).toContain('{"action":"type","x":X,"y":Y,"text":"...","submit":false}')
     expect(t).toContain('"remember"')
     expect(t).toContain('confirm with Alex')
+  })
+
+  it('offers choices with a question and asks when something stops the agent', () => {
+    const t = agentInstructions('Alex', false)
+    expect(t).toContain('{"action":"ask_user","question":"...","choices":["...","..."]}')
+    expect(t).toContain('when an error or obstacle stops you')
+    expect(t).not.toContain('confirm with Alex')
+  })
+})
+
+describe('readChoices', () => {
+  it('reads a question with choices from a reply', () => {
+    const a = parseAction('{"thought":"two sizes","action":"ask_user","question":"Which size?","choices":["Small","Large"]}')
+    expect(readChoices(a?.choices)).toEqual(['Small', 'Large'])
+  })
+  it('trims, drops empty and repeated answers, and keeps at most four', () => {
+    expect(readChoices([' A ', '', 'A', 'B', 7, 'C', 'D', 'E'])).toEqual(['A', 'B', 'C', 'D'])
+  })
+  it('shortens long answers', () => {
+    expect(readChoices(['x'.repeat(200)])[0]).toHaveLength(80)
+  })
+  it('gives none for anything but a list', () => {
+    expect(readChoices('Small or Large')).toEqual([])
+    expect(readChoices(undefined)).toEqual([])
   })
 })

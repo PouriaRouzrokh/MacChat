@@ -12,7 +12,7 @@ import * as ollama from '../ollama'
 import { getSettings, renderSystemPrompt, userLabel } from '../settings'
 import { saveFile } from '../store'
 import type { AgentBrowser } from './browser'
-import { addNote, agentInstructions, clickPoint, parseAction, REFUSAL_RE, stepPrompt, toFraction, type HistoryLine } from './prompt'
+import { addNote, agentInstructions, clickPoint, parseAction, readChoices, REFUSAL_RE, stepPrompt, toFraction, type HistoryLine } from './prompt'
 
 export interface AgentHost {
   save(chat: Chat): Promise<void>
@@ -30,8 +30,13 @@ const CHECK_IN_AT = 10
 /** Replies in the chat in a row without touching the page: nudge, then check in. */
 const SAY_NUDGE_AT = 3
 const SAY_CHECK_IN_AT = 6
+/** Actions failing in a row (a click that hit nothing typeable, a tab that isn't there): then ask the user. */
+const ERRORS_CHECK_IN_AT = 3
 /** One note, at most a few sentences (see addNote for how many are kept). */
 const MAX_NOTE_CHARS = 300
+
+/** What a stuck agent offers when it asks for help (the user can also type anything, or take over). */
+const STUCK_CHOICES = ['Try a different way', 'Stop and tell me what you found']
 
 export class AgentRunner {
   private abort = new AbortController() // the whole task
@@ -43,6 +48,9 @@ export class AgentRunner {
   private notes: string[] = [] // what the agent wrote down to remember; they stay in every prompt
   private history: HistoryLine[] = []
   private readonly name: string
+  private endLoop: () => void = () => undefined
+  /** Settles when the task's loop has ended (after stop(), once the step in flight is dropped). */
+  readonly ended = new Promise<void>((resolve) => (this.endLoop = resolve))
 
   constructor(
     private host: AgentHost,
@@ -140,12 +148,17 @@ export class AgentRunner {
     return new Promise((resolve) => (this.waiter = resolve))
   }
 
-  /** Ask the user in the chat and wait for the answer. Null if the task was stopped meanwhile. */
-  private async ask(question: string): Promise<string | null> {
+  /** Ask the user in the chat, with answers to pick from if any, and wait. Null if the task was stopped meanwhile. */
+  private async ask(question: string, choices: string[] = []): Promise<string | null> {
+    const m = this.agentMessage(question)
+    if (choices.length) m.choices = choices
+    this.chat.messages.push(m)
     this.run.question = question
-    await this.post(question)
+    this.run.questionId = m.id
+    await this.commit()
     const note = await this.waitForUser('waiting-user')
     this.run.question = undefined
+    this.run.questionId = undefined
     if (this.abort.signal.aborted) return null
     this.run.status = 'running'
     await this.commit()
@@ -160,6 +173,7 @@ export class AgentRunner {
     const recent: string[] = [] // fingerprints of the screens of the last LOOP_WINDOW steps
     let saidLast = false
     let saysInARow = 0
+    let errorsInARow = 0
     this.run.status = 'running'
     // The page re-lays out at the agent's width; let that finish before the first screenshot.
     if (this.browser.setAgentWorking(true)) await sleep(400)
@@ -266,7 +280,8 @@ export class AgentRunner {
           const note = await this.ask(
             saysInARow >= SAY_CHECK_IN_AT
               ? 'I keep writing to you without getting on with the task. Tell me what you’d like me to do next, or take over and show me.'
-              : 'I seem to be going round in circles: I keep coming back to the same screen and nothing I try is working. Tell me what to do differently, or take over and show me.'
+              : 'I seem to be going round in circles: I keep coming back to the same screen and nothing I try is working. Tell me what to do differently, or take over and show me.',
+            STUCK_CHOICES
           )
           if (note === null) break
           this.history.push(`Step ${n}: you were stuck and asked ${name} for help.`, `${name} replied: ${note || 'Try again.'}`)
@@ -345,14 +360,16 @@ export class AgentRunner {
             }
             case 'ask_user': {
               const q = String(action.question ?? 'Please take a look at the browser.')
+              const choices = readChoices(action.choices)
               step.desc = `Asked you: ${q}`
               this.run.steps.push(step)
-              const note = await this.ask(q)
+              const note = await this.ask(q, choices)
               if (note === null) {
                 finished = true
                 break
               }
-              this.history.push(`Step ${n}: asked ${name}: ${q}`, `${name} replied: ${note || 'Done, continue.'}`)
+              this.history.push(`Step ${n}: asked ${name}: ${q}${choices.length ? ` (options: ${choices.join(' / ')})` : ''}`, `${name} replied: ${note || 'Done, continue.'}`)
+              errorsInARow = 0
               continue
             }
             case 'done':
@@ -376,6 +393,7 @@ export class AgentRunner {
         }
         if (finished) break
         this.run.steps.push(step)
+        errorsInARow = step.error ? errorsInARow + 1 : 0
         // The model's own reason goes into the history too, so it remembers what each step was for
         // ("clicked the name field" rather than just a position).
         const line = `Step ${n}: ${step.desc}${step.error ? ` (error: ${step.error})` : ''}${hint}`
@@ -386,6 +404,14 @@ export class AgentRunner {
           )
         }
         await this.commit()
+        // Something keeps going wrong that the model can't see its way past: tell the user what, and ask.
+        if (errorsInARow >= ERRORS_CHECK_IN_AT) {
+          const note = await this.ask(`My last ${errorsInARow} actions didn’t work (the last error: ${step.error}). Tell me what to do differently, or take over and show me.`, STUCK_CHOICES)
+          if (note === null) break
+          this.history.push(`(Your last ${errorsInARow} actions failed, so you asked ${name} for help.)`, `${name} replied: ${note || 'Try again.'}`)
+          errorsInARow = 0
+          continue
+        }
         await this.browser.settle()
       }
       if (this.active) this.finish('stopped', 'Stopped.')
@@ -394,6 +420,7 @@ export class AgentRunner {
       else this.finish('failed', (e as Error).message)
     } finally {
       await this.commit()
+      this.endLoop()
     }
   }
 

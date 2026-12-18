@@ -19,8 +19,8 @@ Actions:
 - back: {"action":"back"}
 - wait: {"action":"wait"}  if the page is still loading
 - switch_tab: {"action":"switch_tab","tab":N}  when several tabs are open, look at tab N from the tab list. A new tab or pop-up becomes the current one by itself.
-- say: {"action":"say","text":"..."}  write to ${who} in the chat without touching the page: answer their message, or tell them something they need to know. Then carry on.
-- ask_user: {"action":"ask_user","question":"..."}  when you need ${who}: to log in, enter a password, a payment detail or a code, or to make a choice only they can make. They act in the browser, then tell you to continue.
+- say: {"action":"say","text":"..."}  write to ${who} in the chat without touching the page: answer their message, or tell them something they should know (for example, that something went wrong and what you will try instead). Then carry on.
+- ask_user: {"action":"ask_user","question":"...","choices":["...","..."]}  stop and ask ${who}, then wait for the answer. Use it when you need them to log in or enter a password, a payment detail or a code (they do that in the browser, then tell you to continue); when an error or obstacle stops you and you see no other way; and when the task leaves a choice open that only they can make (which item, which date, which account), instead of guessing. "choices" is optional: 2 to 4 short answers they can pick with one click (they can also write their own).
 - done: {"action":"done","summary":"..."}  when the whole task is complete. Before you use it, check the result on the page against the task (for a shopping list, open the cart and compare it with the list) and fix anything missing or doubled. Summarize what you did and any result ${who} needs; say plainly if any part didn't work.
 - fail: {"action":"fail","reason":"..."}  only if the task is impossible.
 
@@ -86,6 +86,21 @@ export function stepPrompt(c: StepContext): string {
   }
   parts.push(`Current address: ${c.url || 'about:blank'}\nThis is the current screenshot. What is the next action?`)
   return parts.join('\n\n')
+}
+
+/** Answers the agent may offer with a question: how many, and how long each. */
+const MAX_CHOICES = 4
+const MAX_CHOICE_CHARS = 80
+
+/** The answers a model offered with ask_user, cleaned up: a few short, distinct strings. */
+export function readChoices(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  const out: string[] = []
+  for (const c of raw) {
+    const t = typeof c === 'string' ? c.trim().slice(0, MAX_CHOICE_CHARS) : ''
+    if (t && !out.includes(t)) out.push(t)
+  }
+  return out.slice(0, MAX_CHOICES)
 }
 
 /** Pull the first JSON object with an "action" key out of a model reply. */

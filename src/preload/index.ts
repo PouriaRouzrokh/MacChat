@@ -30,7 +30,8 @@ const api = {
   chats: {
     list: () => invoke<ChatSummary[]>('chats:list'),
     get: (id: string) => invoke<Chat | null>('chats:get', id),
-    create: (opts: { private?: boolean } = {}) => invoke<Chat>('chats:create', opts),
+    /** Null when a browser task is running and the user chose to keep it. */
+    create: (opts: { private?: boolean } = {}) => invoke<Chat | null>('chats:create', opts),
     rename: (id: string, title: string) => invoke<Chat>('chats:rename', id, title),
     setModel: (id: string, model: string) => invoke<Chat>('chats:setModel', id, model),
     delete: (id: string) => invoke<void>('chats:delete', id),

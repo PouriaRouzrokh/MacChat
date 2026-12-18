@@ -131,7 +131,7 @@ function registerIpc(): void {
 
   handle('chats:list', () => store.listChats())
   handle('chats:get', (id: string) => chat.openChat(id))
-  handle('chats:create', (opts: { private?: boolean }) => store.createChat({ private: opts?.private, model: getSettings().defaultModel }))
+  handle('chats:create', (opts: { private?: boolean }) => chat.newChat({ private: opts?.private }))
   handle('chats:rename', async (id: string, title: string) => {
     const c = await store.getChat(id)
     if (!c) return
@@ -220,7 +220,7 @@ function registerIpc(): void {
   handle('app:openExternal', (url: string) => (isWebUrl(url) ? shell.openExternal(url) : undefined))
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   // mcfile://chat/<chatId>/<file> serves a chat's stored images to the UI (from disk, or from memory for a
   // private chat), nothing else.
   protocol.handle('mcfile', (req) => {
@@ -234,6 +234,8 @@ app.whenReady().then(() => {
     return net.fetch(pathToFileURL(p).toString())
   })
   store.excludeFromBackups()
+  // Blank chats from earlier sessions go before the window lists the chats.
+  await store.pruneBlankChats().catch(() => undefined)
   chat.setEmitter((e) => send('chat:event', e))
   registerIpc()
   buildMenu()

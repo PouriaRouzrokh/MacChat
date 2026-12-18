@@ -639,6 +639,13 @@
   .msg-assistant .md {
     font-size: var(--t-md);
   }
+  /* The agent's question, answered with one click (the composer takes any other answer). */
+  .choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-2);
+    margin-top: var(--s-3);
+  }
   .msg-actions {
     display: flex;
     gap: 2px;

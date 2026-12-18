@@ -25,9 +25,11 @@ const chatsRoot = () => join(dataRoot(), 'chats')
 const chatDir = (id: string) => join(chatsRoot(), id)
 const filesDir = (id: string) => join(chatDir(id), 'files')
 
+const NEW_CHAT_TITLE = 'New chat'
+
 export async function createChat(opts: { private?: boolean; model?: string } = {}): Promise<Chat> {
   const now = Date.now()
-  const chat: Chat = { id: randomUUID(), title: 'New chat', createdAt: now, updatedAt: now, model: opts.model, messages: [] }
+  const chat: Chat = { id: randomUUID(), title: NEW_CHAT_TITLE, createdAt: now, updatedAt: now, model: opts.model, messages: [] }
   if (opts.private) {
     chat.private = true
     privateChats.set(chat.id, chat)
@@ -51,6 +53,24 @@ export async function listChats(): Promise<ChatSummary[]> {
     }
   }
   return out.sort((a, b) => b.updatedAt - a.updatedAt)
+}
+
+/** A saved chat that was never used: no messages and the title it was made with. */
+const isBlank = (c: Chat) => !c.private && c.messages.length === 0 && c.title === NEW_CHAT_TITLE
+
+/** The saved blank chats, newest first. */
+export async function blankChats(): Promise<Chat[]> {
+  const out: Chat[] = []
+  for (const s of await listChats()) {
+    const c = s.private || s.title !== NEW_CHAT_TITLE ? null : await getChat(s.id)
+    if (c && isBlank(c)) out.push(c)
+  }
+  return out
+}
+
+/** Delete blank chats left from earlier sessions (their browsers closed with the app), so they don't pile up. */
+export async function pruneBlankChats(): Promise<void> {
+  for (const c of await blankChats()) await deleteChat(c.id)
 }
 
 function summary(c: Chat): ChatSummary {

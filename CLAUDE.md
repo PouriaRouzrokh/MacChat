@@ -15,6 +15,8 @@ Stack: Electron 45 + electron-vite 6 + React 19 + TypeScript, Node 22. Models ru
 - `npm test` runs the unit tests (vitest). `npm run typecheck` checks types.
 - `npm run capture -- [light|dark]` screenshots the built app with sample data (no model, runs hidden).
 - `npm run tabs` checks opening and closing tabs and pop-ups through the UI (no model, runs hidden).
+- `npm run chats` checks blank chats, the agent's questions with choices, and one task at a time, against a
+  stand-in Ollama (`MACCHAT_OLLAMA_URL`, honoured only for an address on this Mac). No model, runs hidden.
 - `npm run live -- [model]` is a live run against one real model; it refuses to start if a model is loaded.
 - `npm run long -- [model]` is a long live task (grocery list, checkout, stop before paying), scored from the page.
 - `npm run dist` packages `Mac Chat.app` (ad-hoc signed) into `dist.noindex/` (the suffix keeps Spotlight from listing a second copy).
@@ -40,13 +42,15 @@ in `~/Library/Application Support/Mac Chat/`, never in the tree. Test fixtures u
 - `src/main/`: Electron main process.
   - `index.ts`: window, IPC, menu, the `mcfile://` protocol for chat images, the quit flow.
   - `chat.ts`: conversations, streaming, regenerate and edit; each chat's browser (open, place over the
-    pane, commands, close); browser tasks and messages to a running agent.
+    pane, commands, close); browser tasks and messages to a running agent. One task at a time: a new chat
+    or a message in another chat first offers to stop it (a native sheet). New chat reuses a blank chat.
   - `ollama.ts`: Ollama HTTP client.
   - `ollamaApp.ts`: starting the Ollama server headless (`ollama serve`, never the Ollama app and its window),
     quitting it, its one-model safety settings, who else uses it.
   - `memory.ts`: the memory guard.
   - `models.ts`: model catalog and load/unload lifecycle.
-  - `store.ts`: chats on disk, real deletion, private chats in memory.
+  - `store.ts`: chats on disk, real deletion, private chats in memory; blank chats (no messages, default
+    title) left from earlier sessions are deleted at launch.
   - `settings.ts`: settings on disk and the system prompt.
   - `hf.ts`: adding models from the Ollama library or a Hugging Face GGUF repo.
   - `agent/browser.ts`: the agent's tabbed browser. Tabs are `WebContentsView`s placed over the pane, or
@@ -54,7 +58,9 @@ in `~/Library/Application Support/Mac Chat/`, never in the tree. Test fixtures u
     telling the user's clicks from the agent's.
   - `agent/view.ts`: pure geometry for it: page zoom, screenshot clip, click mapping, address bar input.
   - `agent/loop.ts`: the step loop. No step limit; user messages and the agent's own notes stay in every
-    prompt; pause, take-over, stop; loop detection by repeated screens.
+    prompt; pause, take-over, stop; loop detection by repeated screens. The agent writes in the chat (`say`)
+    and asks (`ask_user`, with optional choices shown as buttons); it also stops to ask after repeated
+    failed actions or going in circles.
   - `agent/prompt.ts`: agent instructions, the per-step prompt, reply parsing.
 - `src/preload/`: the typed bridge (`window.mac`).
 - `src/renderer/`: the React UI.

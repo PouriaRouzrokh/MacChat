@@ -12,10 +12,13 @@ A private chat app for local models on a Mac, with a browser agent you can watch
 - **Has a browser built in, and an agent that works it.** Open the browser from the top bar, go to any page,
   then tell a vision model what to do there. The page is live in a pane beside the chat. You can drag the
   pane wider or expand it, and you can keep chatting with the agent while it works: it reads your messages
-  before its next step and answers in the chat. Click into the page and the agent pauses, so you can sign in
-  yourself, then hand it back. Pop-ups and new tabs open as tabs, and the agent follows them. There is no
-  step limit: for long tasks the agent keeps notes of what it has done and what it still needs, and if it
-  goes round in circles it stops and asks you. Each step is kept as a screenshot with the click marked,
+  before its next step and answers in the chat. It writes to you too: it tells you when something goes wrong,
+  and when it needs you (a login, a choice the task leaves open, an obstacle) it asks, often with answers you
+  can pick with one click. Click into the page and the agent pauses, so you can sign in yourself, then hand it
+  back. Pop-ups and new tabs open as tabs, and the agent follows them. There is no step limit: for long tasks
+  the agent keeps notes of what it has done and what it still needs, and if it goes round in circles or keeps
+  hitting errors it stops and asks you. One task runs at a time: starting a new chat, or chatting in another
+  one, first offers to stop it. Each step is kept as a screenshot with the click marked,
   next to a log of what the agent did and why. Logins stay in the agent's own profile, separate from your normal
   browser. A private chat's browser forgets everything when it closes.
 - **Keeps censored and uncensored models side by side.** Every model gets the same system prompt, which you can
@@ -56,6 +59,9 @@ Even set to Quit Ollama, it asks first if another program is using Ollama at tha
 
 - `npm test` runs the unit tests (memory guard, agent prompts and reply parsing, browser geometry).
 - `npm run capture -- light` screenshots the built app with sample data. It loads no model and runs hidden.
+- `npm run chats` checks chats and the agent's side of the conversation against a stand-in Ollama (no model):
+  blank chats don't pile up, the agent's questions show their choices as buttons, a stuck agent asks for help,
+  and only one task runs at a time.
 - `npm run tabs` checks the browser's tabs: pop-ups and new tabs open as tabs, and closing any tab (even the one
   that opened the others) leaves the rest open and on screen. It loads no model and runs hidden.
 - `npm run live -- <model>` is a live run against a real model: a chat, then the browser opened on a local

@@ -12,6 +12,8 @@ interface Props {
   onRegenerate: () => void
   onEdit: (text: string) => void
   onOpenAgent: () => void
+  /** Set while this message is the agent's open question: answer it with one of its choices. */
+  onChoose?: (choice: string) => void
 }
 
 function CopyButton({ text }: { text: string }) {
@@ -33,7 +35,7 @@ function CopyButton({ text }: { text: string }) {
   )
 }
 
-export function MessageView({ chatId, msg, isLast, streaming, onRegenerate, onEdit, onOpenAgent }: Props) {
+export function MessageView({ chatId, msg, isLast, streaming, onRegenerate, onEdit, onOpenAgent, onChoose }: Props) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(msg.content)
 
@@ -152,6 +154,15 @@ export function MessageView({ chatId, msg, isLast, streaming, onRegenerate, onEd
         </details>
       )}
       {msg.content && <Markdown text={msg.content} />}
+      {onChoose && !!msg.choices?.length && (
+        <div className="choices" role="group" aria-label="Answers to pick from">
+          {msg.choices.map((c) => (
+            <button key={c} type="button" className="btn" onClick={() => onChoose(c)}>
+              {c}
+            </button>
+          ))}
+        </div>
+      )}
       {waiting && <span className="typing" aria-label="Waiting for the model" />}
       {msg.error && (
         <div className="msg-error" role="alert">

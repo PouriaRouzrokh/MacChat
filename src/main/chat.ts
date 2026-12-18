@@ -2,7 +2,8 @@
 // browser tasks. While a task runs, whatever the user sends in that chat goes to the agent.
 
 import { randomUUID } from 'node:crypto'
-import type { BrowserWindow, Rectangle } from 'electron'
+import { dialog, type BrowserWindow, type MessageBoxOptions, type Rectangle } from 'electron'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { CLOSED_BROWSER, isActiveStatus, type BrowserCommand, type BrowserState, type Chat, type ChatEvent, type Message, type SendRequest } from '../shared/types'
 import { AgentBrowser } from './agent/browser'
 import { AgentRunner } from './agent/loop'
@@ -84,6 +85,7 @@ export async function send(chatId: string, req: SendRequest): Promise<void> {
   // While a task runs in this chat, whatever is sent goes to the agent.
   const runner = runners.get(chatId)
   if (runner?.active) return messageAgent(chat, runner, req.text)
+  await refuseDuringTask(chatId)
   const model = chat.model ?? getSettings().defaultModel
   if (!model) throw new Error('Pick a model first.')
   chat.model = model
@@ -346,6 +348,52 @@ export async function closeBrowser(chatId: string): Promise<void> {
   emitBrowser(chatId)
 }
 
+// ---------- one task at a time ----------
+
+/** The chat whose browser task is under way, if any. */
+function activeTask(): { chatId: string; runner: AgentRunner } | null {
+  for (const [chatId, runner] of runners) if (runner.active) return { chatId, runner }
+  return null
+}
+
+/**
+ * Mac Chat runs one browser task at a time, and nothing else uses a model while it runs (another chat would
+ * swap the agent's model out of memory). Starting a chat, or chatting anywhere but the task's own chat, first
+ * offers to stop the task. Returns null when the way is clear, or the task's chat title when the user keeps it.
+ */
+async function stopOtherTask(chatId: string | null, doing: 'new-chat' | 'send'): Promise<string | null> {
+  const task = activeTask()
+  if (!task || task.chatId === chatId) return null
+  const title = (await store.getChat(task.chatId))?.title ?? 'another chat'
+  const opts: MessageBoxOptions = {
+    type: 'question',
+    message: `A browser task is running in “${title}”.`,
+    detail: `Mac Chat works on one task at a time. Stop it to ${doing === 'new-chat' ? 'start a new chat' : 'chat here'}?`,
+    buttons: [doing === 'new-chat' ? 'Stop Task and Start New Chat' : 'Stop Task and Send', 'Keep Working'],
+    defaultId: 1,
+    cancelId: 1
+  }
+  const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null
+  const { response } = win ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts)
+  if (response !== 0) return title
+  task.runner.stop()
+  await Promise.race([task.runner.ended, sleep(5000)])
+  return null
+}
+
+/** A new chat for the sidebar's New chat: the blank one already waiting if there is one, so blank chats don't pile
+ * up. Null when the user would rather keep a running task. */
+export async function newChat(opts: { private?: boolean }): Promise<Chat | null> {
+  if (await stopOtherTask(null, 'new-chat')) return null
+  const model = getSettings().defaultModel
+  const blank = opts.private ? undefined : (await store.blankChats()).find((c) => !browsers.get(c.id)?.alive)
+  if (!blank) return store.createChat({ private: opts.private, model })
+  blank.model = model
+  blank.updatedAt = Date.now()
+  await store.saveChat(blank)
+  return blank
+}
+
 // ---------- browser tasks ----------
 
 async function startAgent(chat: Chat, model: string, req: SendRequest): Promise<void> {
@@ -396,13 +444,15 @@ export async function stop(chatId: string): Promise<void> {
   runners.get(chatId)?.stop()
 }
 
-/** Editing or regenerating would cut into a running task's thread. */
-function refuseDuringTask(chatId: string): void {
+/** Editing or regenerating would cut into a running task's thread, or (in another chat) swap its model out. */
+async function refuseDuringTask(chatId: string): Promise<void> {
   if (runners.get(chatId)?.active) throw new Error('Stop the browser task first.')
+  const other = await stopOtherTask(chatId, 'send')
+  if (other) throw new Error(`A browser task is running in “${other}”. Stop it first, or go back to it.`)
 }
 
 export async function regenerate(chatId: string, thinking?: boolean): Promise<void> {
-  refuseDuringTask(chatId)
+  await refuseDuringTask(chatId)
   const chat = await store.getChat(chatId)
   if (!chat?.model) return
   while (chat.messages.length && chat.messages[chat.messages.length - 1].role === 'assistant') chat.messages.pop()
@@ -412,7 +462,7 @@ export async function regenerate(chatId: string, thinking?: boolean): Promise<vo
 }
 
 export async function editAndResend(chatId: string, messageId: string, text: string, thinking?: boolean): Promise<void> {
-  refuseDuringTask(chatId)
+  await refuseDuringTask(chatId)
   const chat = await store.getChat(chatId)
   if (!chat?.model) return
   const i = chat.messages.findIndex((m) => m.id === messageId && m.role === 'user')

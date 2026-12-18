@@ -198,6 +198,7 @@ export default function App() {
   const newChat = useCallback(
     async (isPrivate: boolean) => {
       const c = await api().chats.create({ private: isPrivate })
+      if (!c) return // a browser task is running and the user kept it
       await refreshChats()
       await selectChat(c.id)
     },
@@ -248,6 +249,7 @@ export default function App() {
   const ensureChat = async (): Promise<string> => {
     if (activeId) return activeId
     const c = await api().chats.create({})
+    if (!c) throw new Error('A browser task is running in another chat. Stop it first, or go back to it.')
     await refreshChats()
     await selectChat(c.id)
     return c.id
@@ -255,7 +257,11 @@ export default function App() {
 
   /** Open this chat's browser (making a chat first if needed) and put the cursor in its address bar. */
   const openBrowser = async () => {
-    const id = await ensureChat()
+    const id = await ensureChat().catch((e) => {
+      setNotice(cleanError(e))
+      return null
+    })
+    if (!id) return
     if (!browsers[id]?.open) {
       const st = await api().browser.open(id)
       setBrowsers((b) => ({ ...b, [id]: st }))
@@ -468,6 +474,7 @@ export default function App() {
                     onRegenerate={() => void api().chat.regenerate(chat!.id).catch((e) => setNotice(cleanError(e)))}
                     onEdit={(t) => void api().chat.edit(chat!.id, m.id, t).catch((e) => setNotice(cleanError(e)))}
                     onOpenAgent={() => setPaneOpen(true)}
+                    onChoose={activeRun?.status === 'waiting-user' && activeRun.questionId === m.id ? (c) => void send({ text: c, images: [] }) : undefined}
                   />
                 ))}
                 {loading?.chatId === chat!.id && (

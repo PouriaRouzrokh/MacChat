@@ -1,6 +1,17 @@
 // Minimal Ollama HTTP client. Talks only to the local server.
 
-const OLLAMA = 'http://127.0.0.1:11434'
+/** Tests can point Mac Chat at a stand-in server with MACCHAT_OLLAMA_URL, but only one on this Mac. */
+function serverUrl(override = process.env.MACCHAT_OLLAMA_URL): string {
+  try {
+    const u = new URL(override ?? '')
+    if (u.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname)) return u.origin
+  } catch {
+    /* not set, or not a URL */
+  }
+  return 'http://127.0.0.1:11434'
+}
+
+const OLLAMA = serverUrl()
 
 export interface OllamaTag {
   name: string

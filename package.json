@@ -1,7 +1,7 @@
 {
   "name": "macchat",
   "productName": "Mac Chat",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "A private chat app for local Ollama models, with a browser agent you can watch and take over.",
   "main": "./out/main/index.js",
   "author": "Pouria Rouzrokh",
@@ -17,7 +17,8 @@
     "capture": "electron-vite build && node --experimental-strip-types tests/e2e/capture.ts",
     "live": "electron-vite build && node --experimental-strip-types tests/e2e/live.ts",
     "long": "electron-vite build && node --experimental-strip-types tests/e2e/long.ts",
-    "tabs": "electron-vite build && node --experimental-strip-types tests/e2e/tabs.ts"
+    "tabs": "electron-vite build && node --experimental-strip-types tests/e2e/tabs.ts",
+    "chats": "electron-vite build && node --experimental-strip-types tests/e2e/chats.ts"
   },
   "dependencies": {
     "katex": "^0.19.1",
